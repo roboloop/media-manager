@@ -92,31 +92,26 @@ search() {
 }
 
 collect_meta() {
-  pwd | grep -q $global && trash_path=$global || trash_path=$reserved
+  local directory="$global"
+  local log="${global}scripts/tmp/collect_meta_log"
+  local storage="${global}scripts/tmp/collect_meta_storage"
+  echo -n >"$storage" >"$log"
+  echo -e "global_path\tpath_reserved\thash\tduration\tduration_human\tsize\tsize_human\tresolution\tratio\tno_audio" >"$storage"
 
-  echo >storage >skipped >log
-  echo -e "global_path\tpath_reserved\thash\tduration\tduration_human\tsize\tsize_human\tresolution\tratio" >storage
+  total=$(find_videos "$directory" | wc -l)
+  echo "$(prefix) Total files: $total" >>"$log"
 
-  paths() {
-    find "$trash_path" -type f \( -not -iname "._*" -a -not -iname "*.jpg" -a -not -iname "*.jpeg" -a -not -iname "*.png" -a -not -iname "*.gif" \)
-  }
-
-  total_files=$(paths | wc -l)
-  echo "$(prefix) Total files: $total_files" >>log
-
+  local i=0
   while read path; do
-    echo "$(prefix) Start handle: $path" >>log
-    if [ $((++i % 100)) -eq 0 ]; then
-      echo "$(prefix) Handled: $i/$total_files" >>log
-    fi
+    progress $((++i)) "$total" "$path" "$log"
 
     global_path=${path/#$reserved/$global}
     reserved_path=${path/#$global/$reserved}
     hash=($(shasum -a 256 "$path"))
 
-    duration=$(ffprobe -i "$path" -show_entries format=duration -v quiet -of csv="p=0" || true)
+    duration=$(ffprobe -i "$path" -show_entries format=duration -v error -of csv="p=0" || true)
     if [ -z "$duration" ] || [ "N/A" == "$duration" ]; then
-      echo "$(prefix) Skipped: $path" >>log
+      echo "$(prefix) Skipped: $path" >>"$log"
       continue
     fi
 
@@ -128,9 +123,18 @@ collect_meta() {
     resolution=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$path")
     ratio=$(echo "$resolution" | awk -Fx '{print $1/$2}')
 
-    echo -e "$global_path\t$reserved_path\t$hash\t$duration\t$duration_human\t$size\t$size_human\t$resolution\t$ratio" >>storage
-    echo "$(prefix) Finish handle: $path" >>log
-  done < <(paths)
+    set +e
+    output=$(ffprobe -i "$path" -v error -select_streams a -show_entries stream=index -of default=noprint_wrappers=1:nokey=1)
+    if [ $? -ne 0 ]; then
+      echo "$(prefix) Skipped (audio): $path" >>"$log"
+      continue
+    fi
+    no_audio=$([ -z $output ] && echo -n '1' || echo -n '0')
+    set -e
+
+    echo -e "$global_path\t$reserved_path\t$hash\t$duration\t$duration_human\t$size\t$size_human\t$resolution\t$ratio\t$no_audio" >>"$storage"
+    echo "$(prefix) Finish handle: $path" >>"$log"
+  done < <(find_videos "$directory")
 }
 
 remove_dot_files() {
@@ -153,7 +157,7 @@ open_random() {
 
   if [[ "$1" = '-a' ]] || [[ ! -f "$storage" ]]; then
     echo "Actualization..."
-    find_videos "$trash_path" > "$storage"
+    find_videos "$trash_path" >"$storage"
   fi
 
   rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$(wc -l $storage | awk '{ print $1 }'))"
