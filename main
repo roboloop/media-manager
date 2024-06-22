@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+
+set -e
+
+### Helpers
+
+sec_to_human() {
+  local raw="$1"
+  local raw=${raw%.*}
+  local raw_hours=$(printf '%d' $((raw / 3600)))
+  local raw_minuntes=$(printf '%d' $(((raw % 3600) / 60)))
+  local raw_seconds=$(printf '%d' $((raw % 60)))
+  local raw_human=$(printf '%02d:%02d:%02d' $raw_hours $raw_minuntes $raw_seconds)
+
+  echo "$raw_human"
+}
+
+human_to_sec() {
+  read -d, s m h < <(echo "$1" | tr ':' '\n' | tac | sed -E 's/^0(.)/\1/') || true
+  local seconds=$((h * 3600 + m * 60 + s))
+
+  echo "$seconds"
+}
+
+prefix() {
+  date '+%Y-%m-%d %H:%M:%S' | sed -E 's/^(.+)$/[\1]/'
+}
+
+progress() {
+  local i="$1"
+  local total="$2"
+  local path="$3"
+  local log="$4"
+
+  echo "$(prefix) Start handle: $path" >>"$log"
+  if [ $((++i % 100)) -eq 0 ]; then
+    echo "$(prefix) Handled: $i/$total" >>"$log"
+  fi
+}
+
+find_videos() {
+  path="$1"
+  extensions="3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv"
+  part=$(
+    for ext in $extensions; do
+      echo "-iname \"*.$ext\""
+    done | paste -s -d'|' - | sed 's/|/ -o /g'
+  )
+
+  command=$(echo find \"$path\" -type f \\\( \\\( $part \\\) -a -not -iname \".*\" \\\))
+  # echo "Running: $command"
+  eval "$command"
+}
+
+### Global variables
+reserved="/root/subdir/media/"
+global="/home/global/subdir/media/"
+
+### Commands
+
+find_duplicates() {
+  local directory="$global"
+  local log="${global}scripts/tmp/find_duplicates_log"
+  echo -n >"$log"
+  total=$(find_videos "$directory" | wc -l)
+  echo "$(prefix) Total files: $total" >>"$log"
+
+  local i=0
+  declare -A duplicates
+  while read path; do
+    progress $((++i)) "$total" "$path" "$log"
+
+    sha=($(shasum -a 256 "$path"))
+    if [[ -v duplicates[$sha] ]]; then
+      echo "duplicates:"
+      echo "${duplicates[sha]}"
+      echo "$path"
+      echo
+    else
+      duplicates[$sha]="$path"
+    fi
+  done < <(find_videos "$directory")
+}
+
+search() {
+  local duration=$(sec_to_human $(human_to_sec "$1"))
+  local seconds=$(human_to_sec "$duration")
+  local before=$(sec_to_human $((seconds - 1)))
+  local after=$(sec_to_human $((seconds + 1)))
+
+  cat storage | awk -F $'\t' "\$5 == \"$duration\" || \$5 == \"$before\" || \$5 == \"$after\"" | cut -f 2,5,7,8 | column -t -s $'\t'
+}
+
+collect_meta() {
+  pwd | grep -q $global && trash_path=$global || trash_path=$reserved
+
+  echo >storage >skipped >log
+  echo -e "global_path\tpath_reserved\thash\tduration\tduration_human\tsize\tsize_human\tresolution\tratio" >storage
+
+  paths() {
+    find "$trash_path" -type f \( -not -iname "._*" -a -not -iname "*.jpg" -a -not -iname "*.jpeg" -a -not -iname "*.png" -a -not -iname "*.gif" \)
+  }
+
+  total_files=$(paths | wc -l)
+  echo "$(prefix) Total files: $total_files" >>log
+
+  while read path; do
+    echo "$(prefix) Start handle: $path" >>log
+    if [ $((++i % 100)) -eq 0 ]; then
+      echo "$(prefix) Handled: $i/$total_files" >>log
+    fi
+
+    global_path=${path/#$reserved/$global}
+    reserved_path=${path/#$global/$reserved}
+    hash=($(shasum -a 256 "$path"))
+
+    duration=$(ffprobe -i "$path" -show_entries format=duration -v quiet -of csv="p=0" || true)
+    if [ -z "$duration" ] || [ "N/A" == "$duration" ]; then
+      echo "$(prefix) Skipped: $path" >>log
+      continue
+    fi
+
+    duration_human=$(sec_to_human "$duration")
+
+    size=$(stat -c %s "$path")
+    size_human=$(du -h "$path" | cut -f1)
+
+    resolution=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$path")
+    ratio=$(echo "$resolution" | awk -Fx '{print $1/$2}')
+
+    echo -e "$global_path\t$reserved_path\t$hash\t$duration\t$duration_human\t$size\t$size_human\t$resolution\t$ratio" >>storage
+    echo "$(prefix) Finish handle: $path" >>log
+  done < <(paths)
+}
+
+remove_dot_files() {
+  find -iname '.*' -type f | xargs -d'\n' rm -f
+}
+
+sort_by_size() {
+  find . -type f -exec du -h {} \; | sort -rh
+}
+
+collect_extension() {
+  find "$global" -type f | grep -vE '/[^.]+$' | sed -E 's/.+\.(.+)$/\1/' | sort | uniq -c | sed -E 's/^\s+//' | sort -t' ' -k1,1nr
+}
+
+# Run on reserved!
+open_random() {
+  storage="tmp/open_random_storage"
+  trash_path="/root/subdir/media"
+  extensions="3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv"
+
+  if [[ "$1" = '-a' ]] || [[ ! -f "$storage" ]]; then
+    echo "Actualization..."
+    find_videos "$trash_path" > "$storage"
+  fi
+
+  rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$(wc -l $storage | awk '{ print $1 }'))"
+  filename="$(sed -n "${rand}p" $storage)"
+
+  echo "Opening $rand: $filename"
+  open "$filename"
+}
+
+command="$1"
+avalidable_commands=(find_duplicates search collect_meta open_random remove_dot_files sort_by_size collect_extension)
+[ -z $command ] && echo "Avalidable commands: ${avalidable_commands[@]}"
+shift
+$command "$*"
