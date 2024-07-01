@@ -22,7 +22,9 @@ human_to_sec() {
   echo "$seconds"
 }
 
+ID="${RANDOM}"
 prefix() {
+  echo -ne "[$ID] "
   date '+%Y-%m-%d %H:%M:%S' | sed -E 's/^(.+)$/[\1]/'
 }
 
@@ -52,6 +54,19 @@ find_videos() {
   eval "$command"
 }
 
+collect_meta_remove_irrelevant() {
+  local directory="$global"
+  local storage="${global}scripts/tmp/collect_meta_storage"
+  local non_exist=$(comm -23 <(cat "$storage" | sed '1d' | awk -v FS=$'\t' '{ print $1 }' | sort) <(find_videos "$directory" | sort))
+  local tmpfile=$(mktemp)
+  local parts=$(echo "$non_exist" | sed -E 's/^(.+)$/ grep -v \"\1\" /' | paste -sd'|')
+  local command="cat $storage | $parts > $tmpfile"
+  [ -z "$parts" ] && exit 0
+  #echo "Runnin: $command"
+  eval "$command"
+  cat "$tmpfile" > "$storage"
+}
+
 ### Global variables
 reserved="/root/subdir/media/"
 global="/home/global/subdir/media/"
@@ -62,24 +77,26 @@ find_duplicates() {
   local directory="$global"
   local log="${global}scripts/tmp/find_duplicates_log"
   echo -n >"$log"
-  total=$(find_videos "$directory" | wc -l)
-  echo "$(prefix) Total files: $total" >>"$log"
+  local storage="${global}scripts/tmp/collect_meta_storage"
 
+  local total=$(cat "$storage" | wc -l)
   local i=0
   declare -A duplicates
-  while read path; do
+  while IFS=$'\t' read path sha; do
     progress $((++i)) "$total" "$path" "$log"
 
-    sha=($(shasum -a 256 "$path"))
     if [[ -v duplicates[$sha] ]]; then
-      echo "duplicates:"
-      echo "${duplicates[sha]}"
-      echo "$path"
-      echo
+      echo -e "${duplicates[$sha]}\n${path}\n"
     else
       duplicates[$sha]="$path"
     fi
-  done < <(find_videos "$directory")
+  done < <(cat "$storage" | sed '1d' | awk -v FS=$'\t' -v OFS=$'\t' '{ print $1, $3 }' )
+}
+
+find_duplicates_by_duration() {
+  # TODO:
+  l=$(cat tmp/collect_meta_storage | awk -v FS=$'\t' '$10 == 0 { print $4 }' | sort -t $'\t' -k1nr | grep -oE '^\w+' | uniq -c | awk '{ print $1, $2 }' | sort -k1nr | grep -vE '^1 ' | grep -E '^\w+ [8-9]\w{2}$' | awk '{ print $2}' | paste -sd'|')
+  cat tmp/collect_meta_storage | awk -v FS=$'\t' -v OFS=$'\t' "\$4 ~ /^($l)\./ { print \$2, \$4 }" | sort -t $'\t' -k2nr
 }
 
 search() {
@@ -87,19 +104,40 @@ search() {
   local seconds=$(human_to_sec "$duration")
   local before=$(sec_to_human $((seconds - 1)))
   local after=$(sec_to_human $((seconds + 1)))
+  # TODO: can run on reserved too
+  local storage="${global}scripts/tmp/collect_meta_storage"
 
-  cat storage | awk -F $'\t' "\$5 == \"$duration\" || \$5 == \"$before\" || \$5 == \"$after\"" | cut -f 2,5,7,8 | column -t -s $'\t'
+  cat "$storage" | awk -F $'\t' "\$5 == \"$duration\" || \$5 == \"$before\" || \$5 == \"$after\"" | cut -f 2,5,7,8 | column -t -s $'\t'
 }
 
 collect_meta() {
   local directory="$global"
   local log="${global}scripts/tmp/collect_meta_log"
   local storage="${global}scripts/tmp/collect_meta_storage"
-  echo -n >"$storage" >"$log"
-  echo -e "global_path\tpath_reserved\thash\tduration\tduration_human\tsize\tsize_human\tresolution\tratio\tno_audio" >"$storage"
+  echo "$(prefix) Start collect meta" >> "$log"
 
-  total=$(find_videos "$directory" | wc -l)
+  if [ ! -f "$storage" ]; then
+    echo "$(prefix) Storage file created" >> "$log"
+    echo -e "global_path\tpath_reserved\thash\tduration\tduration_human\tsize\tsize_human\tresolution\tratio\tno_audio" >"$storage"
+  else
+    local reserved="${global}scripts/tmp/collect_meta_storage_${RANDOM}"
+    echo "$(prefix) Storage file was coglobaled to ${reserved}" >> "$log"
+    cp "$storage" "$reserved"
+    (
+      cd tmp/
+      ls -th | grep collect_meta_storage_ | sed '1,3d' | xargs rm -rf
+    )
+  fi
+
+  local total=$(find_videos "$directory" | wc -l)
   echo "$(prefix) Total files: $total" >>"$log"
+
+  non_handled_files() {
+    comm -23 <(find_videos "$directory" | sort) <(cat "$storage" | awk -v FS=$'\t' '{ print $1 }' | sort)
+  }
+
+  local total=$(non_handled_files | wc -l)
+  echo "$(prefix) Not handled files: $total" >>"$log"
 
   local i=0
   while read path; do
@@ -120,7 +158,7 @@ collect_meta() {
     size=$(stat -c %s "$path")
     size_human=$(du -h "$path" | cut -f1)
 
-    resolution=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$path")
+    resolution=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$path" | head -1)
     ratio=$(echo "$resolution" | awk -Fx '{print $1/$2}')
 
     set +e
@@ -134,7 +172,9 @@ collect_meta() {
 
     echo -e "$global_path\t$reserved_path\t$hash\t$duration\t$duration_human\t$size\t$size_human\t$resolution\t$ratio\t$no_audio" >>"$storage"
     echo "$(prefix) Finish handle: $path" >>"$log"
-  done < <(find_videos "$directory")
+  done < <(non_handled_files)
+
+  echo "$(prefix) Finish collect meta" >> "$log"
 }
 
 remove_dot_files() {
@@ -151,17 +191,15 @@ collect_extension() {
 
 # Run on reserved!
 open_random() {
-  storage="tmp/open_random_storage"
-  trash_path="/root/subdir/media"
-  extensions="3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv"
+  local storage="tmp/open_random_storage"
 
   if [[ "$1" = '-a' ]] || [[ ! -f "$storage" ]]; then
     echo "Actualization..."
-    find_videos "$trash_path" >"$storage"
+    find_videos "$global" >"$storage"
   fi
 
-  rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$(wc -l $storage | awk '{ print $1 }'))"
-  filename="$(sed -n "${rand}p" $storage)"
+  local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$(wc -l $storage | awk '{ print $1 }'))"
+  local filename="$(sed -n "${rand}p" $storage)"
 
   echo "Opening $rand: $filename"
   open "$filename"
