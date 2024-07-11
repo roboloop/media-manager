@@ -93,6 +93,7 @@ find_duplicates() {
   done < <(cat "$storage" | sed '1d' | awk -v FS=$'\t' -v OFS=$'\t' '{ print $1, $3 }' )
 }
 
+# Run on reserved!
 find_duplicates_by_duration() {
   # TODO:
   l=$(cat tmp/collect_meta_storage | awk -v FS=$'\t' '$10 == 0 { print $4 }' | sort -t $'\t' -k1nr | grep -oE '^\w+' | uniq -c | awk '{ print $1, $2 }' | sort -k1nr | grep -vE '^1 ' | grep -E '^\w+ [8-9]\w{2}$' | awk '{ print $2}' | paste -sd'|')
@@ -198,8 +199,23 @@ open_random() {
     find_videos "$global" >"$storage"
   fi
 
-  local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$(wc -l $storage | awk '{ print $1 }'))"
-  local filename="$(sed -n "${rand}p" $storage)"
+  if [[ "$1" = '-s' ]]; then
+    local min=15
+    local storage="tmp/collect_meta_storage"
+    local total="$(wc -l $storage | awk '{ print $1 }')"
+    local edge=$(cat "$storage" | sed '1d' | sort -t $'\t' -k4nr | awk -v FS=$'\t' '{ print $4 }' | sed -E 's/^(\w+).+/\1/' | uniq -c | awk "\$2 <= $min { print \$1 }" | paste -sd'+' - | bc)
+    echo "edge: $edge"
+    if [ $(shuf -n 1 --random-source=/dev/urandom -i 0-9) -eq 0 ]; then
+      local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$edge)"
+    else
+      local rand="$(shuf -n 1 --random-source=/dev/urandom -i $edge-$total)"
+    fi
+    local filename="$(sed -n "${rand}p" <(cat $storage | sed '1d' | sort -t $'\t' -k4n) | awk -v FS=$'\t' '{ print $2 }')"
+  else
+    local total="$(wc -l $storage | awk '{ print $1 }')"
+    local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$total)"
+    local filename="$(sed -n "${rand}p" $storage)"
+  fi
 
   echo "Opening $rand: $filename"
   open "$filename"
