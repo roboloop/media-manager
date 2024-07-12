@@ -95,6 +95,7 @@ find_duplicates() {
 
 # Run on reserved!
 find_duplicates_by_duration() {
+  # TODO: logging
   local delta=0.500
   local storage="${reserved}scripts/tmp/find_duplicates_by_duration_storage"
   local log="${reserved}scripts/tmp/find_duplicates_by_duration_log"
@@ -112,7 +113,7 @@ find_duplicates_by_duration() {
     local key="$delta|$path_reserved1|$path_reserved2"
     progress $((++i)) "" "$global_path1" "$log"
 
-    [[ -v storage_array[$key] ]] && echo skip && continue
+    [[ -v storage_array[$key] ]] && continue
 
     line1="$line2"
     local d=$(echo "abs($duration1 - $duration2) < $delta" | bc -l)
@@ -120,7 +121,6 @@ find_duplicates_by_duration() {
 
     echo -e "$path_reserved1\t$duration_human1\t$size_human1\t$resolution1\n$path_reserved2\t$duration_human2\t$size_human2\t$resolution2" | column -t -s $'\t'
     /Applications/IINA.app/Contents/MacOS/iina-cli --no-stdin -w "$path_reserved1" "$path_reserved2"
-    echo "storage: $storage_array[$key]"
     echo "Delete (1/2/n): $input"
     IFS= read -r input <&3
     [ "1" == "$input" ] && echo "Deleting $path_reserved1" && rm "$path_reserved1"
