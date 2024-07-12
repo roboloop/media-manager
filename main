@@ -95,9 +95,43 @@ find_duplicates() {
 
 # Run on reserved!
 find_duplicates_by_duration() {
-  # TODO:
-  l=$(cat tmp/collect_meta_storage | awk -v FS=$'\t' '$10 == 0 { print $4 }' | sort -t $'\t' -k1nr | grep -oE '^\w+' | uniq -c | awk '{ print $1, $2 }' | sort -k1nr | grep -vE '^1 ' | grep -E '^\w+ [8-9]\w{2}$' | awk '{ print $2}' | paste -sd'|')
-  cat tmp/collect_meta_storage | awk -v FS=$'\t' -v OFS=$'\t' "\$4 ~ /^($l)\./ { print \$2, \$4 }" | sort -t $'\t' -k2nr
+  local delta=0.500
+  local storage="${reserved}scripts/tmp/find_duplicates_by_duration_storage"
+  local log="${reserved}scripts/tmp/find_duplicates_by_duration_log"
+  declare -A storage_array
+  while read -r key; do
+    storage_array[$key]="1"
+  done < "$storage"
+
+  exec 3>/dev/stdin
+  local i=0
+  read line1 < <(cat tmp/collect_meta_storage | sed '1d' | sort -t $'\t' -k4nr | head -1)
+  while read line2; do
+    IFS=$'\t' read global_path1 path_reserved1 hash1 duration1 duration_human1 size1 size_human1 resolution1 ratio1 no_audio1 < <(echo "$line1")
+    IFS=$'\t' read global_path2 path_reserved2 hash2 duration2 duration_human2 size2 size_human2 resolution2 ratio2 no_audio2 < <(echo "$line2")
+    local key="$delta|$path_reserved1|$path_reserved2"
+    progress $((++i)) "" "$global_path1" "$log"
+
+    [[ -v storage_array[$key] ]] && echo skip && continue
+
+    line1="$line2"
+    local d=$(echo "abs($duration1 - $duration2) < $delta" | bc -l)
+    [ 0 -eq "$d" ] && continue
+
+    echo -e "$path_reserved1\t$duration_human1\t$size_human1\t$resolution1\n$path_reserved2\t$duration_human2\t$size_human2\t$resolution2" | column -t -s $'\t'
+    /Applications/IINA.app/Contents/MacOS/iina-cli --no-stdin -w "$path_reserved1" "$path_reserved2"
+    echo "storage: $storage_array[$key]"
+    echo "Delete (1/2/n): $input"
+    IFS= read -r input <&3
+    [ "1" == "$input" ] && echo "Deleting $path_reserved1" && rm "$path_reserved1"
+    [ "2" == "$input" ] && echo "Deleting $path_reserved2" && rm "$path_reserved2"
+    echo -e "$key" >> "$storage"
+    storage_array[$key]="1"
+
+    ps aux | grep -v grep | grep /Applications/IINA.app/Contents/MacOS/IINA | awk '{print $2}' | xargs kill -9
+
+  done < <(cat tmp/collect_meta_storage | sed '1d' | sort -t $'\t' -k4nr | sed '1d')
+  exec 3>&-
 }
 
 search() {
