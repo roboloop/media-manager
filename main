@@ -230,6 +230,11 @@ sort_by_size() {
   find "$global" -type f -exec du -h {} \; | sort -rh
 }
 
+most_largest_folders() {
+  local min=$((100 * 1024)) # 100Mi
+  find "$global" -mindepth 2 -maxdepth 2 -type d -exec du -s {} \; | sort -k1nr | awk -v m="$min" '$1 > m {print $1 / 1024, $0}'
+}
+
 collect_extension() {
   find "$global" -type f | grep -vE '/[^.]+$' | sed -E 's/.+\.(.+)$/\1/' | sort | uniq -c | sed -E 's/^\s+//' | sort -t' ' -k1,1nr
 }
