@@ -97,11 +97,14 @@ find_duplicates() {
 find_duplicates_by_duration() {
   # TODO: logging
   local delta=0.500
+  local min_size=$((50 * 1024 * 1024))
+  local exclude="/HugoChavez/|/KarissaI/"
   local storage="${reserved}scripts/tmp/find_duplicates_by_duration_storage"
   local log="${reserved}scripts/tmp/find_duplicates_by_duration_log"
   declare -A storage_array
-  while read -r key; do
-    storage_array[$key]="1"
+  while IFS='|' read -r d key; do
+    storage_array[$key]="$d"
+  # done < <(awk -v FS='|' -v d="$delta" '$1 >= d' "$storage")
   done < "$storage"
 
   exec 3>/dev/stdin
@@ -110,27 +113,32 @@ find_duplicates_by_duration() {
   while read line2; do
     IFS=$'\t' read global_path1 path_reserved1 hash1 duration1 duration_human1 size1 size_human1 resolution1 ratio1 no_audio1 < <(echo "$line1")
     IFS=$'\t' read global_path2 path_reserved2 hash2 duration2 duration_human2 size2 size_human2 resolution2 ratio2 no_audio2 < <(echo "$line2")
-    local key="$delta|$path_reserved1|$path_reserved2"
+    local key="$path_reserved1|$path_reserved2"
     progress $((++i)) "" "$global_path1" "$log"
 
+    line1="$line2"
     [[ -v storage_array[$key] ]] && continue
 
-    line1="$line2"
-    local d=$(echo "abs($duration1 - $duration2) < $delta" | bc -l)
-    [ 0 -eq "$d" ] && continue
+    #line1="$line2"
+    local d=$(echo "abs($duration1 - $duration2)" | bc -l | sed 's/^\./0./')
+    [ 0 -eq $(echo "$d < $delta" | bc -l) ] && continue
 
-    echo -e "$path_reserved1\t$duration_human1\t$size_human1\t$resolution1\n$path_reserved2\t$duration_human2\t$size_human2\t$resolution2" | column -t -s $'\t'
+    # size filter
+    #local s=$(echo "$size1 > $min_size && $size2 > $min_size" | bc -l)
+    #[ 0 -eq "$s" ] && continue
+
+    echo -e "$path_reserved1\t$duration_human1\t$duration1\t$size_human1\t$resolution1\n$path_reserved2\t$duration_human2\t$duration2\t$size_human2\t$resolution2" | column -t -s $'\t'
     /Applications/IINA.app/Contents/MacOS/iina-cli --no-stdin -w "$path_reserved1" "$path_reserved2"
     echo "Delete (1/2/n): $input"
     IFS= read -r input <&3
     [ "1" == "$input" ] && echo "Deleting $path_reserved1" && rm "$path_reserved1"
     [ "2" == "$input" ] && echo "Deleting $path_reserved2" && rm "$path_reserved2"
-    echo -e "$key" >> "$storage"
+    echo -e "$d|$key" >> "$storage"
     storage_array[$key]="1"
 
     ps aux | grep -v grep | grep /Applications/IINA.app/Contents/MacOS/IINA | awk '{print $2}' | xargs kill -9
-
-  done < <(cat tmp/collect_meta_storage | sed '1d' | sort -t $'\t' -k4nr | sed '1d')
+  # done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | sort -t $'\t' -k4nr | sed '1d')
+  done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | sort -t $'\t' -k4nr | awk -v FS=$'\t' -v m="$min_size" '$6 > m')
   exec 3>&-
 }
 
@@ -146,6 +154,8 @@ search() {
 }
 
 collect_meta() {
+  collect_meta_remove_irrelevant
+
   local directory="$global"
   local log="${global}scripts/tmp/collect_meta_log"
   local storage="${global}scripts/tmp/collect_meta_storage"
@@ -213,11 +223,11 @@ collect_meta() {
 }
 
 remove_dot_files() {
-  find -iname '.*' -type f | xargs -d'\n' rm -f
+  find "$global" -type f -iname '.*' | xargs -d'\n' rm -f
 }
 
 sort_by_size() {
-  find . -type f -exec du -h {} \; | sort -rh
+  find "$global" -type f -exec du -h {} \; | sort -rh
 }
 
 collect_extension() {
