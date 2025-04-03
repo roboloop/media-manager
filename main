@@ -41,25 +41,27 @@ progress() {
 }
 
 find_videos() {
-  path="$1"
-  extensions="3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv"
-  part=$(
+  local path="$1"
+  local extensions="3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv"
+  local part=$(
     for ext in $extensions; do
       echo "-iname \"*.$ext\""
     done | paste -s -d'|' - | sed 's/|/ -o /g'
   )
 
-  command=$(echo find \"$path\" -type f \\\( \\\( $part \\\) -a -not -iname \".*\" \\\))
+  local command=$(echo find \"$path\" -type f \\\( \\\( $part \\\) -a -not -iname \".*\" \\\))
   # echo "Running: $command"
   eval "$command"
 }
 
+# Removes irrelevant lines from collect_meta_storage
 collect_meta_remove_irrelevant() {
   local directory="$global"
   local storage="${global}scripts/tmp/collect_meta_storage"
   local non_exist=$(comm -23 <(cat "$storage" | sed '1d' | awk -v FS=$'\t' '{ print $1 }' | sort) <(find_videos "$directory" | sort))
   local tmpfile=$(mktemp)
-  local parts=$(echo "$non_exist" | sed -E 's/^(.+)$/ grep -v \"\1\" /' | paste -sd'|')
+  # Also escape `[` and `]` chars
+  local parts=$(echo "$non_exist" | sed 's/\[/\\[/g' | sed 's/\]/\\]/g' | sed -E 's/^(.+)$/ grep -v \"\1\" /' | paste -sd'|')
   local command="cat $storage | $parts > $tmpfile"
   [ -z "$parts" ] && exit 0
   #echo "Runnin: $command"
@@ -97,7 +99,7 @@ find_duplicates() {
 find_duplicates_by_duration() {
   # TODO: logging
   local delta=0.500
-  local min_size=$((50 * 1024 * 1024))
+  local min_size=$((15 * 1024 * 1024))
   local exclude="/HugoChavez/|/KarissaI/"
   local storage="${reserved}scripts/tmp/find_duplicates_by_duration_storage"
   local log="${reserved}scripts/tmp/find_duplicates_by_duration_log"
@@ -129,7 +131,7 @@ find_duplicates_by_duration() {
 
     echo -e "$path_reserved1\t$duration_human1\t$duration1\t$size_human1\t$resolution1\n$path_reserved2\t$duration_human2\t$duration2\t$size_human2\t$resolution2" | column -t -s $'\t'
     /Applications/IINA.app/Contents/MacOS/iina-cli --no-stdin -w "$path_reserved1" "$path_reserved2"
-    echo "Delete (1/2/n): $input"
+    echo "Delete (1/2/n):"
     IFS= read -r input <&3
     [ "1" == "$input" ] && echo "Deleting $path_reserved1" && rm "$path_reserved1"
     [ "2" == "$input" ] && echo "Deleting $path_reserved2" && rm "$path_reserved2"
@@ -138,7 +140,8 @@ find_duplicates_by_duration() {
 
     ps aux | grep -v grep | grep /Applications/IINA.app/Contents/MacOS/IINA | awk '{print $2}' | xargs kill -9
   # done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | sort -t $'\t' -k4nr | sed '1d')
-  done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | sort -t $'\t' -k4nr | awk -v FS=$'\t' -v m="$min_size" '$6 > m')
+  # done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | sort -t $'\t' -k4nr | awk -v FS=$'\t' -v m="$min_size" '$6 > m')
+  done < <(cat tmp/collect_meta_storage | sed '1d' | grep -vE "$exclude" | grep -E '/so/Luna \(15yo\)' | sort -t $'\t' -k4nr)
   exec 3>&-
 }
 
@@ -148,14 +151,13 @@ search() {
   local before=$(sec_to_human $((seconds - 1)))
   local after=$(sec_to_human $((seconds + 1)))
   # TODO: can run on reserved too
-  local storage="${global}scripts/tmp/collect_meta_storage"
+  local storage="tmp/collect_meta_storage"
 
   cat "$storage" | awk -F $'\t' "\$5 == \"$duration\" || \$5 == \"$before\" || \$5 == \"$after\"" | cut -f 2,5,7,8 | column -t -s $'\t'
 }
 
 collect_meta() {
-  collect_meta_remove_irrelevant
-
+  # collect_meta_remove_irrelevant
   local directory="$global"
   local log="${global}scripts/tmp/collect_meta_log"
   local storage="${global}scripts/tmp/collect_meta_storage"
@@ -190,7 +192,14 @@ collect_meta() {
 
     global_path=${path/#$reserved/$global}
     reserved_path=${path/#$global/$reserved}
-    hash=($(shasum -a 256 "$path"))
+    hash=$(shasum -a 256 "$path")
+
+    rest_part=$(cat "$storage" | sed '1d' | awk -v FS=$'\t' -v OFS=$'\t' -v hash="$hash" '$3 == hash { print $3, $4, $5, $6, $7, $8, $9, $10 }')
+    if [ -n "$rest_part" ]; then
+      echo -e "$global_path\t$reserved_path\t$rest" >> "$storage"
+      echo "$(prefix) Finish handle: $path" >>"$log"
+      continue
+    fi
 
     duration=$(ffprobe -i "$path" -show_entries format=duration -v error -of csv="p=0" || true)
     if [ -z "$duration" ] || [ "N/A" == "$duration" ]; then
@@ -212,7 +221,7 @@ collect_meta() {
       echo "$(prefix) Skipped (audio): $path" >>"$log"
       continue
     fi
-    no_audio=$([ -z $output ] && echo -n '1' || echo -n '0')
+    no_audio=$([ -z "$output" ] && echo -n '1' || echo -n '0')
     set -e
 
     echo -e "$global_path\t$reserved_path\t$hash\t$duration\t$duration_human\t$size\t$size_human\t$resolution\t$ratio\t$no_audio" >>"$storage"
@@ -220,6 +229,8 @@ collect_meta() {
   done < <(non_handled_files)
 
   echo "$(prefix) Finish collect meta" >> "$log"
+
+  collect_meta_remove_irrelevant
 }
 
 remove_dot_files() {
@@ -241,30 +252,40 @@ collect_extension() {
 
 # Run on reserved!
 open_random() {
-  local storage="tmp/open_random_storage"
-
-  if [[ "$1" = '-a' ]] || [[ ! -f "$storage" ]]; then
-    echo "Actualization..."
-    find_videos "$global" >"$storage"
+  local storage="tmp/collect_meta_storage"
+  local files=$(cat $storage | sed '1d')
+  
+  local folder="$1"
+  if [ '.' != "$folder" ]; then
+    files=$(echo "$files" | awk -v FS=$'\t' -v prefix="${reserved}${folder}/" 'index($2, prefix) == 1')
   fi
 
-  if [[ "$1" = '-s' ]]; then
-    local min=15
-    local storage="tmp/collect_meta_storage"
-    local total="$(wc -l $storage | awk '{ print $1 }')"
-    local edge=$(cat "$storage" | sed '1d' | sort -t $'\t' -k4nr | awk -v FS=$'\t' '{ print $4 }' | sed -E 's/^(\w+).+/\1/' | uniq -c | awk "\$2 <= $min { print \$1 }" | paste -sd'+' - | bc)
-    echo "edge: $edge"
-    if [ $(shuf -n 1 --random-source=/dev/urandom -i 0-9) -eq 0 ]; then
-      local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$edge)"
-    else
-      local rand="$(shuf -n 1 --random-source=/dev/urandom -i $edge-$total)"
-    fi
-    local filename="$(sed -n "${rand}p" <(cat $storage | sed '1d' | sort -t $'\t' -k4n) | awk -v FS=$'\t' '{ print $2 }')"
-  else
-    local total="$(wc -l $storage | awk '{ print $1 }')"
-    local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$total)"
-    local filename="$(sed -n "${rand}p" $storage)"
+  local long="$2"
+  if [ '-s' = "$long" ]; then
+    local min="15.0"
+    files=$(echo "$files" | awk -v FS=$'\t' -v min="$min" '$4 >= min')
   fi
+
+  local total=$(echo "$files" | wc -l | awk '{ print $1 }')
+  local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$total)"
+  local filename="$(echo "$files" | sed -n "${rand}p" | awk -v FS=$'\t' '{ print $2 }')"
+
+  # if [[ "$2" = '-s' ]]; then
+  #   local min=15
+  #   local total="$(wc -l $storage | awk '{ print $1 }')"
+  #   local edge=$(cat "$storage" | sed '1d' | sort -t $'\t' -k4nr | awk -v FS=$'\t' '{ print $4 }' | sed -E 's/^(\w+).+/\1/' | uniq -c | awk "\$2 <= $min { print \$1 }" | paste -sd'+' - | bc)
+  #   echo "edge: $edge"
+  #   if [ $(shuf -n 1 --random-source=/dev/urandom -i 0-9) -eq 0 ]; then
+  #     local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$edge)"
+  #   else
+  #     local rand="$(shuf -n 1 --random-source=/dev/urandom -i $edge-$total)"
+  #   fi
+  #   local filename="$(sed -n "${rand}p" <(cat $storage | sed '1d' | sort -t $'\t' -k4n) | awk -v FS=$'\t' '{ print $2 }')"
+  # else
+  #   local total="$(wc -l $storage | awk '{ print $1 }')"
+  #   local rand="$(shuf -n 1 --random-source=/dev/urandom -i 1-$total)"
+  #   local filename="$(sed -n "${rand}p" $storage | awk -v FS=$'\t' '{ print $2 }')"
+  # fi
 
   echo "Opening $rand: $filename"
   open "$filename"
@@ -274,4 +295,4 @@ command="$1"
 avalidable_commands=(find_duplicates search collect_meta open_random remove_dot_files sort_by_size collect_extension)
 [ -z $command ] && echo "Avalidable commands: ${avalidable_commands[@]}"
 shift
-$command "$*"
+$command "$@"
