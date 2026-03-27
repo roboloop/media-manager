@@ -1,1 +1,4 @@
 /tmp
+/media.sqlite3
+/dist
+/node_modules

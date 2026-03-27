@@ -1,0 +1,336 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+command -v sqlite3 &> /dev/null || { echo "sqlite3 not found"; exit 1; }
+command -v ffprobe &> /dev/null || { echo "ffprobe not found"; exit 1; }
+
+CONTEXT_DIR="${CONTEXT_DIR:-"$(pwd)"}"
+CONTEXT_DIR="${CONTEXT_DIR%%/}"
+CONTEXT_DIR="$(realpath "${CONTEXT_DIR}")"
+DATABASE="${CONTEXT_DIR}/${DATABASE:-media.sqlite3}"
+VIDEO_EXTENSIONS="${VIDEO_EXTENSIONS:-3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv}"
+IMAGE_EXTENSIONS="${IMAGE_EXTENSIONS:-gif heic jpg jpeg png webp}"
+
+test -e "${CONTEXT_DIR}" || { echo "Context dir not found"; exit 1; }
+
+sec_to_human() {
+  local raw="$1"
+  local seconds="${raw%.*}"
+  local milli_seconds="${raw##*.}"
+  milli_seconds="$(printf "%-3s" "${milli_seconds:0:3}" | tr ' ' '0')"
+  local human_hours human_minutes human_seconds human
+  human_hours="$(printf '%d' $((seconds / 3600)))"
+  human_minutes="$(printf '%d' $(((seconds % 3600) / 60)))"
+  human_seconds="$(printf '%d' $((seconds % 60)))"
+  human="$(printf '%02d:%02d:%02d.%s' "${human_hours}" "${human_minutes}" "${human_seconds}" "${milli_seconds}")"
+
+  echo "${human}"
+}
+
+human_to_sec() {
+  read -r -d, s m h < <(echo "$1" | tr ':' '\n' | tac | sed -E 's/^0(.)/\1/') || true
+  local seconds="$((h * 3600 + m * 60 + s))"
+
+  echo "${seconds}"
+}
+
+size_to_human() {
+  local size="$1"
+  numfmt --to=iec "${size}"
+}
+
+escape_sql() {
+  printf "%s" "$1" | sed 's/"/\\\"/g'
+}
+
+resolution_to_ratio() {
+  local resolution="$1"
+  if awk -Fx '{print $1/$2}' <<< "${resolution}" &> /dev/null; then
+    awk -Fx '{print $1/$2}' <<< "${resolution}"
+  else
+    echo 'N/A'
+  fi
+}
+
+init() {
+  local init_schema
+  init_schema="$(cat <<'SQL'
+  create table media (
+    id integer primary key,
+    filepath text not null unique,
+    type text not null check (type in ('image', 'video')),
+    hash text not null,
+    duration real not null default 0.0,
+    duration_human text not null default '00:00:00',
+    size integer not null,
+    size_human text not null,
+    resolution text not null,
+    ratio text not null,
+    has_audio bool not null default false,
+    created_at text not null default (datetime())
+  );
+
+  create table tags (
+    id integer primary key,
+    name text not null unique,
+    created_at text not null default (datetime())
+  );
+
+  create table media_tags (
+    media_id integer not null references media (id),
+    tag_id integer not null references tags (id),
+    created_at text not null default (datetime())
+  );
+SQL
+)"
+  sqlite3 "${DATABASE}" "${init_schema}"
+}
+
+insert_media() {
+  local filepath="$1"
+  filepath="$(escape_sql "${filepath}")"
+  local type="$2"
+  local hash="$3"
+  local duration="$4"
+  local duration_human="$5"
+  local size="$6"
+  local size_human="$7"
+  local resolution="$8"
+  local ratio="$9"
+  local has_audio="${10}"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    --cmd ".parameter set :type ${type}" \
+    --cmd ".parameter set :hash ${hash}" \
+    --cmd ".parameter set :duration ${duration}" \
+    --cmd ".parameter set :duration_human ${duration_human}" \
+    --cmd ".parameter set :size ${size}" \
+    --cmd ".parameter set :size_human ${size_human}" \
+    --cmd ".parameter set :resolution ${resolution}" \
+    --cmd ".parameter set :ratio ${ratio}" \
+    --cmd ".parameter set :has_audio ${has_audio}" \
+    "$(cat <<'SQL'
+        insert into media (filepath, type, hash, duration, duration_human, size, size_human, resolution, ratio, has_audio)
+        values (:filepath, :type, :hash, :duration, :duration_human, :size, :size_human, :resolution, :ratio, :has_audio)
+        on conflict (filepath) do update set (type, hash, duration, duration_human, size, size_human, resolution, ratio, has_audio)
+        = (:type, :hash, :duration, :duration_human, :size, :size_human, :resolution, :ratio, :has_audio)
+SQL
+    )"
+}
+
+insert_tag() {
+  local tag="$1"
+  tag="$(escape_sql "${tag}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :name \"${tag}\"" \
+    "$(cat <<SQL
+        insert or ignore into tags (name) values (:name)
+SQL
+    )"
+}
+
+insert_media_tag() {
+  local filepath="$1"
+  filepath="$(escape_sql "${filepath}")"
+
+  local tag="$2"
+  tag="$(escape_sql "${tag}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    --cmd ".parameter set :name \"${tag}\"" \
+    "$(cat <<SQL
+        insert or ignore into media_tags (media_id, tag_id)
+        ${select:-select} media.id, tags.id from media, tags
+        where media.filepath = :filepath and tags.name = :name
+SQL
+    )"
+}
+
+delete_media_tag() {
+  local filepath="$1"
+  filepath="$(escape_sql "${filepath}")"
+  local tag="$2"
+  tag="$(escape_sql "${tag}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    --cmd ".parameter set :name \"${tag}\"" \
+    "$(cat <<SQL
+        delete from media_tags
+        where media_id in (${select:-select} id from media where filepath = :filepath)
+        and tag_id in (${select:-select} id from tags where name = :name)
+SQL
+    )"
+}
+
+select_media_tag() {
+  local filepath="$1"
+  filepath="$(escape_sql "${filepath}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    "$(cat <<SQL
+        ${select:-select} tags.name from media_tags
+        inner join tags on tags.id = media_tags.tag_id
+        inner join media on media.id = media_tags.media_id
+        where media.filepath = :filepath
+SQL
+    )"
+}
+
+select_tags() {
+  sqlite3 "${DATABASE}" \
+    "$(cat <<SQL
+      ${select:-select} tags.name from tags
+      order by tags.created_at
+SQL
+    )"
+}
+
+select_media() {
+  local select_sql="select filepath from media"
+
+  sqlite3 "${DATABASE}" "${select_sql}"
+}
+
+select_random() {
+  sqlite3 "${DATABASE}" "select filepath from media order by random() limit 1"
+}
+
+find_videos() {
+  local inames
+  inames="$(
+    # Производит -iname *.foo -o -iname *.bar -o -iname *.baz
+    while read -r -d' ' ext; do
+      printf "%s\n" "-iname *.${ext}"
+    done <<< "${VIDEO_EXTENSIONS}" | paste -s -d'|' - | sed 's/|/ -o /g'
+  )"
+
+  find "${CONTEXT_DIR}" -type f '(' '(' ${inames} ')' -a -not -iname ".*" ')'
+}
+
+calculate_type() {
+  local filepath="$1"
+  grep -i -w -q "${filepath##*.}" <<< "${VIDEO_EXTENSIONS}" && echo "video" && return 0
+  grep -i -w -q "${filepath##*.}" <<< "${IMAGE_EXTENSIONS}" && echo "image" && return 0
+  return 1
+}
+
+calculate_hash() {
+  local filepath="$1"
+  shasum -a 256 "${filepath}" | cut -d' ' -f1
+}
+
+calculate_duration() {
+  local filepath="$1"
+  ffprobe -i "${filepath}" -show_entries format=duration -v error -of csv="p=0"
+}
+
+calculate_size() {
+  local filepath="$1"
+  stat -c %s "${filepath}" >/dev/null 2>&1 && stat -c %s "${filepath}" || stat -f %z "${filepath}"
+}
+
+calculate_resolution() {
+  local filepath="$1"
+  ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "${filepath}" | head -1
+}
+
+calculate_has_audio() {
+  local filepath="$1"
+  local has_audio
+  has_audio="$(ffprobe -i "${filepath}" -v error -select_streams a -show_entries stream=index -of default=noprint_wrappers=1:nokey=1 2>/dev/null || true)"
+  [[ -n "${has_audio}" ]] && echo 'true' || echo 'false'
+}
+
+handle_file() {
+  local filepath="$1"
+
+  local type hash
+  type="$(calculate_type "${filepath}")" || return
+  hash="$(calculate_hash "${filepath}")" || return
+
+  local duration duration_human
+  duration="$(calculate_duration "${filepath}")" || return
+  duration_human="$(sec_to_human "${duration}")" || return
+
+  local size size_human
+  size="$(calculate_size "${filepath}")" || return
+  size_human="$(size_to_human "${size}")" || return
+
+  local resolution ratio
+  resolution="$(calculate_resolution "${filepath}")" || return
+  ratio="$(resolution_to_ratio "${resolution}")" || return
+
+  local has_audio
+  has_audio="$(calculate_has_audio "${filepath}")" || return
+
+  insert_media "${filepath##"${CONTEXT_DIR}"}" "${type}" "${hash}" "${duration}" "${duration_human}" "${size}" "${size_human}" "${resolution}" "${ratio}" "${has_audio}"
+}
+
+sync() {
+  non_synced_files() {
+    comm -23 <(find_videos | sort) <(select_media | sed "s|^|${CONTEXT_DIR}|" | sort)
+  }
+
+  while read -r filepath; do
+    echo "Starting processing ${filepath}" >&2
+    handle_file "${filepath}" || echo "Failed to handle ${filepath}" >&2
+  done < <(non_synced_files)
+}
+
+add_tag() {
+  local filepath="$1"
+  filepath="$(realpath "${filepath}")"
+  local tag="$2"
+
+  insert_tag "${tag}"
+  insert_media_tag "${filepath##"${CONTEXT_DIR}"}" "${tag}"
+}
+
+drop_tag() {
+  local filepath="$1"
+  filepath="$(realpath "${filepath}")"
+  local tag="$2"
+
+  delete_media_tag "${filepath##"${CONTEXT_DIR}"}" "${tag}"
+}
+
+list_tags() {
+  local filepath="$1"
+  filepath="$(realpath "${filepath}")"
+
+  select_media_tag "${filepath##"${CONTEXT_DIR}"}"
+}
+
+all_tags() {
+  select_tags
+}
+
+open_random() {
+  local filepath
+  filepath="$(select_random)"
+
+  echo "Opening ${CONTEXT_DIR}${filepath}..."
+  open "${CONTEXT_DIR}${filepath}"
+}
+
+main() {
+  local cmd="$1"; shift
+
+  case "${cmd}" in
+    init) init "$@" ;;
+    sync) sync "$@" ;;
+    all_tags) all_tags "$@" ;;
+    add_tag) add_tag "$@" ;;
+    drop_tag) drop_tag "$@" ;;
+    list_tags) list_tags "$@" ;;
+    open_random) open_random "$@" ;;
+    *) echo "Command ${cmd} not found" >&2 && exit 1 ;;
+  esac
+}
+
+main "$@"

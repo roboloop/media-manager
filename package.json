@@ -1,0 +1,36 @@
+{
+  "name": "media-manager",
+  "version": "1.0.0",
+  "description": "",
+  "license": "MIT",
+  "author": "roboloop",
+  "type": "module",
+  "main": "src/index.ts",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "build": "rollup --config rollup.config.js",
+    "watch": "rollup --config rollup.config.js --watch",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "devDependencies": {
+    "@rollup/plugin-json": "^6.1.0",
+    "@rollup/plugin-typescript": "^12.3.0",
+    "iina-plugin-definition": "^0.99.3",
+    "node-notifier": "^10.0.1",
+    "rollup": "^4.59.0",
+    "ts-node": "^10.9.2",
+    "tslib": "^2.8.1",
+    "typescript": "^5.9.3"
+  },
+  "entry": "src/index.ts",
+  "targets": {
+    "main": false,
+    "entry": {
+      "distDir": "./dist/",
+      "source": "src/index.ts",
+      "isLibrary": false
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "Media Manager",
+  "identifier": "com.example.media-manager",
+  "version": "0.1.0",
+  "author": {
+    "name": "roboloop"
+  },
+  "entry": "dist/main.js",
+  "globalEntry": "dist/global.js",
+  "sidebarTab": {
+    "name": "Tab"
+  },
+  "permissions": [
+    "show-osd",
+    "show-alert",
+    "video-overlay",
+    "network-request",
+    "file-system"
+  ],
+  "allowedDomains": [
+    "*"
+  ],
+  "preferencesPage": "ui/preferences.html",
+  "preferenceDefaults": {}
+}
