@@ -20,6 +20,10 @@
   "allowedDomains": [
     "*"
   ],
-  "preferencesPage": "ui/preferences.html",
-  "preferenceDefaults": {}
+  "preferencesPage": "dist/preferences.html",
+  "preferenceDefaults": {
+    "media_manager_path": "/path/to/media-manager/bin/main",
+    "context_dirs": "/path/to/media-files;/path/to/other-media-files",
+    "key_binding_prefixes": "Shift+Ctrl;Shift+Alt;Shift+Meta;"
+  }
 }

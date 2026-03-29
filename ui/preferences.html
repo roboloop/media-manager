@@ -11,10 +11,26 @@
 </head>
 <body>
     <div class="pref-section">
-        Absolute filepaths to databases media.sqlite3 (semicolon delimiter)
+        Absolute path to media-manager executable
         <div style="margin-top: 2px">
             <label>
-                <input data-pref-key="database_paths" style="width: 100%" />
+                <input data-pref-key="__MEDIA_MANAGER_PATH__" style="width: 100%" />
+            </label>
+        </div>
+    </div>
+    <div class="pref-section">
+        Absolute paths to directories with databases (semicolon delimiter)
+        <div style="margin-top: 2px">
+            <label>
+                <input data-pref-key="__CONTEXT_DIRS__" style="width: 100%" />
+            </label>
+        </div>
+    </div>
+    <div class="pref-section">
+        Key bindings prefixes for selecting tags (semicolon delimiter)
+        <div style="margin-top: 2px">
+            <label>
+                <input data-pref-key="__KEY_BINDING_PREFIXES__" style="width: 100%" />
             </label>
         </div>
     </div>

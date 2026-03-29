@@ -1,68 +1,70 @@
-import { extractDirname, normalizeFileUrl} from '../utils/file'
+import { normalizeFileUrl } from '../helpers/file'
+import {Preferences} from "../preferences/types";
+import {File} from "../file/types";
+import {Exec } from "../exec/types";
+import {Menu} from "../menu/types";
+import {Utils} from "../utils/types";
+import {Core} from "../core/types";
 
-export async function onFileLoaded(url: string) {
+export async function onFileLoaded(
+  core: Core,
+  exec: Exec,
+  file: File,
+  preferences: Preferences,
+  menu: Menu,
+  utils: Utils,
+  url: string,
+): Promise<void> {
   const filepath = normalizeFileUrl(url)
-  const databasePath = findDatabase(filepath)
-  if (!databasePath) {
-    const { console } = iina
-    console.warn("database not found")
-    return
-  }
-  if (!databaseExists(databasePath)) {
-    const { console } = iina
-    console.warn("database doesn't exist")
-    return
+  const contextDirs = preferences.contextDirs()
+  const contextDir = findContext(filepath, contextDirs)
+  // TODO: create folder too
+  if (!file.exists(contextDir)) {
+    await exec.init(contextDir)
   }
 
-  const tags = await extractTags(databasePath)
+  const tags = await exec.listTags(contextDir, filepath)
+  const allTags = await exec.listAllTags(contextDir)
 
-  const { menu } = iina
-  menu.removeAllItems()
-  const tagItem = menu.item('tags')
-  for (const tag of tags) {
-    tagItem.addSubMenuItem(menu.item(tag, () => {
+  menu.initFileTags(tags)
+  menu.initAllTags(allTags)
 
-    }, {
-      keyBinding: keyBinding,
-    }))
-  }
-
-  menu.addItem(tagItem)
+  const handler = addTagHandler(core, exec, utils, menu, contextDir, filepath)
+  menu.initAddTag(handler)
 }
 
-async function extractTags(databasePath: string): Promise<string[]> {
-  const { utils } = iina
-  const { status, stdout, stderr } = await utils.exec('sqlite3', [databasePath, 'list_tags'])
-  if (status !== 0) {
-    throw new Error(stderr)
-  }
-  return stdout.split("\n")
+export function onFileEnded(menu: Menu) {
+  menu.clear()
 }
 
-function databaseExists(databasePath: string): boolean {
-  const { file } = iina
-
-  return file.exists(databasePath)
-}
-
-function findDatabase(filepath: string): string | undefined {
-  for (const databasePath of databasePaths()) {
-    const dirname = extractDirname(databasePath)
-    if (filepath.startsWith(dirname)) {
-      return databasePath
+function findContext(
+  filepath: string,
+  contextDirs: string[],
+): string {
+  for (const contextDir of contextDirs) {
+    if (filepath.startsWith(contextDir)) {
+      return contextDir
     }
   }
 
-  return undefined
+  throw new Error(`Database not matched for ${filepath}`)
 }
 
-function databasePaths(): string[] {
-  const { preferences } = iina
-  const databasePathsRaw = preferences.get('database_paths') as string | undefined
-  if (!databasePathsRaw) {
-    console.warn("No database paths available")
-    return []
-  }
+function addTagHandler(core: Core, exec: Exec, utils: Utils, menu: Menu, contextDir: string, filepath: string) {
+  return async function(): Promise<void> {
+    try {
+      const tag = utils.askTag()
+      await exec.addTag(contextDir, filepath, tag)
+      core.notify(`Tag '${tag}' added`)
 
-  return databasePathsRaw.split(';').map(p => p.trim())
+      const tags = await exec.listTags(contextDir, filepath)
+      const allTags = await exec.listAllTags(contextDir)
+
+      menu.initFileTags(tags)
+      menu.initAllTags(allTags)
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      core.notify(msg)
+    }
+  }
 }

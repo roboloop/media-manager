@@ -1,6 +1,8 @@
 import {defineConfig} from 'rollup'
 import typescript from "@rollup/plugin-typescript";
-import { createNotifyPlugin } from './scripts/notify-plugin.js';
+import {createNotifyPlugin} from './scripts/notify-plugin.js';
+import copy from 'rollup-plugin-copy'
+import {renderTemplate} from "./src/html/render-html.mjs";
 
 const notify = createNotifyPlugin(2)
 
@@ -12,7 +14,20 @@ export default defineConfig([
       format: 'esm',
       sourcemap: true,
     },
-    plugins: [typescript(), notify()],
+    plugins: [
+      typescript(),
+      notify(),
+      copy({
+        hook: 'writeBundle',
+        targets: [
+          {
+            src: 'ui/preferences.html',
+            dest: 'dist',
+            transform: (contents) => renderTemplate(contents.toString()),
+          },
+        ],
+      }),
+    ],
   },
   {
     input: 'src/global.ts',
