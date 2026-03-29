@@ -2,7 +2,7 @@ import {defineConfig} from 'rollup'
 import typescript from "@rollup/plugin-typescript";
 import {createNotifyPlugin} from './scripts/notify-plugin.js';
 import copy from 'rollup-plugin-copy'
-import {renderTemplate} from "./src/html/render-html.mjs";
+import {renderTemplate} from "./scripts/render-preferences-template.mjs";
 
 const notify = createNotifyPlugin(2)
 

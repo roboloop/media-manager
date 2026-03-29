@@ -1,4 +1,4 @@
-import { preferenceKeys } from '../preferences/keys.ts'
+import { preferenceKeys } from '../src/config/preference-keys.ts'
 
 export function renderTemplate(text) {
   return text

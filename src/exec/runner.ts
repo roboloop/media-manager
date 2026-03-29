@@ -1,5 +1,5 @@
 import {ProcessResult, Runner} from "./types";
-import {preferenceKeys} from "../preferences/keys";
+import {preferenceKeys} from "../config/preference-keys";
 
 export async function createRunner(iinaGlobal: IINA.IINAGlobal): Promise<Runner> {
   const path = iinaGlobal.preferences.get(preferenceKeys.mediaManagerPath);

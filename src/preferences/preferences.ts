@@ -1,4 +1,4 @@
-import { preferenceKeys } from './keys'
+import { preferenceKeys } from '../config/preference-keys'
 import {Preferences} from "./types";
 
 export function createPreferences(iinaGlobal: IINA.IINAGlobal): Preferences {
