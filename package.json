@@ -5,7 +5,6 @@
   "license": "MIT",
   "author": "roboloop",
   "type": "module",
-  "main": "src/index.ts",
   "directories": {
     "test": "tests"
   },
@@ -25,14 +24,5 @@
     "tslib": "^2.8.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
-  },
-  "entry": "src/index.ts",
-  "targets": {
-    "main": false,
-    "entry": {
-      "distDir": "./dist/",
-      "source": "src/index.ts",
-      "isLibrary": false
-    }
   }
 }
