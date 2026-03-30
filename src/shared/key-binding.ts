@@ -1,4 +1,3 @@
-
 export function* createKeyBindingGenerator(keyBindingPrefixes: string[], total: number): Generator<string, void, unknown> {
   for (let i = 0; i < total; i++) {
     const index = Math.floor(i / 10)

@@ -321,7 +321,6 @@ open_random() {
 
 main() {
   local cmd="$1"; shift
-#  DATABASE="$1"; shift
 
   case "${cmd}" in
     init) init "$@" ;;

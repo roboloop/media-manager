@@ -1,6 +1,6 @@
 import {defineConfig} from 'rollup'
 import typescript from "@rollup/plugin-typescript";
-import {createNotifyPlugin} from './scripts/notify-plugin.js';
+import {createNotifyPlugin} from './scripts/notify-plugin.mjs';
 import copy from 'rollup-plugin-copy'
 import {renderTemplate} from "./scripts/render-preferences-template.mjs";
 

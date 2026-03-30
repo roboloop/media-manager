@@ -1,42 +1,38 @@
-import {
-  onFileEnded,
-  onFileLoaded,
-} from "./listeners/listener";
-import {createRunner} from "./exec/runner";
-import {createExec} from "./exec/exec";
-import {createPreferences} from "./preferences/preferences";
-import {createFile} from "./file/file";
-import {createMenu} from "./menu/menu";
-import {createUtils} from "./utils/utils";
-import {createCore} from "./core/core";
+import {createController} from "./app/controller";
+import {createIinaHost} from "./platform/iina";
+import {createMediaManagerService} from "./services/media-manager";
+import {createMenuService} from "./services/menu";
+import {createPreferencesService} from "./services/preferences";
 
 async function main() {
-  const {
-    console: iinaConsole,
-    event,
-  } = iina
+  const host = createIinaHost(iina)
+  const preferences = createPreferencesService(host)
+  const mediaManager = await createMediaManagerService(host, preferences)
+  const menu = createMenuService(host, preferences)
+  const controller = createController({
+    host,
+    menu,
+    mediaManager,
+    preferences,
+  })
 
-  const runner = await createRunner(iina)
-  const exec = createExec(runner)
-  const core = createCore(iina)
-  const file = createFile(iina)
-  const preferences = createPreferences(iina)
-  const menu = createMenu(iina, preferences)
-  const utils = createUtils(iina)
-
-  event.on("iina.file-loaded", async (url) => {
+  host.event.on("iina.file-loaded", async (url) => {
     try {
-      await onFileLoaded(core, exec, file, preferences, menu, utils, url)
+      await controller.handleFileLoaded(url)
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error)
-      iinaConsole.error(`Failed to handle iina.file-loaded: ${msg}`)
+      host.console.error(`Failed to handle iina.file-loaded: ${msg}`)
     }
   })
 
-  event.on("mpv.end-file", () => {
-    onFileEnded(menu)
+  host.event.on("mpv.end-file", () => {
+    try {
+      controller.handleFileEnded()
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      host.console.error(`Failed to handle mpv.end-file: ${msg}`)
+    }
   })
 }
 
 main()
-
