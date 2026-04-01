@@ -1,6 +1,6 @@
 import { IinaHost } from '../platform/iina'
 import { MenuService } from '../services/menu'
-import { MediaManagerService } from '../services/media-manager'
+import {MediaManagerCommandError, MediaManagerService} from '../services/media-manager'
 import { PreferencesService } from '../services/preferences'
 import { normalizeFileUrl } from '../shared/paths'
 
@@ -15,6 +15,79 @@ export function createController({
   mediaManager: MediaManagerService
   preferences: PreferencesService
 }) {
+  function createTagHandler(contextDir: string, filepath: string): () => void {
+    return async function () {
+      try {
+        const tagName = host.prompt('Create new tag')
+        if (tagName === null) {
+          throw new Error('No tag passed')
+        }
+
+        await mediaManager.createTag(contextDir, tagName)
+        host.notify(`Tag '${tagName}' created`)
+        await refreshTags(contextDir, filepath)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        const payload = error instanceof MediaManagerCommandError ? error.stderr : undefined
+        host.notify(msg, payload)
+      }
+    }
+  }
+
+  function deleteTagHandler(contextDir: string, filepath: string): () => void {
+    return async function () {
+      try {
+        const tagName = host.prompt('Delete new tag')
+        if (tagName === null) {
+          throw new Error('No tag passed')
+        }
+
+        await mediaManager.deleteTag(contextDir, tagName)
+        host.notify(`Tag '${tagName}' deleted`)
+        await refreshTags(contextDir, filepath)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        const payload = error instanceof MediaManagerCommandError ? error.stderr : undefined
+        host.notify(msg, payload)
+      }
+    }
+  }
+
+  function toggleTagHandler(contextDir: string, filepath: string, fileTags: string[]): (tagName: string) => void {
+    const fileTagsSet = new Set(fileTags)
+    return async function (tagName: string) {
+      try {
+        if (!fileTagsSet.has(tagName)) {
+          await mediaManager.assignTag(contextDir, filepath, tagName)
+          host.notify(`Tag '${tagName}' assigned`)
+        } else {
+          await mediaManager.revokeTag(contextDir, filepath, tagName)
+          host.notify(`Tag '${tagName}' revoked`)
+        }
+
+        await refreshTags(contextDir, filepath)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error)
+        const payload = error instanceof MediaManagerCommandError ? error.stderr : undefined
+        host.notify(msg, payload)
+      }
+    }
+  }
+
+  async function refreshTags(contextDir: string, filepath: string): Promise<void> {
+    const allTags = await mediaManager.listTags(contextDir)
+    const fileTags = await mediaManager.fileTags(contextDir, filepath)
+
+    const onCreateTag = createTagHandler(contextDir, filepath)
+    const onDeleteTag = deleteTagHandler(contextDir, filepath)
+    const onToggleTag = toggleTagHandler(contextDir, filepath, fileTags)
+
+    menu.clear()
+    menu.renderChangeTags(onCreateTag, onDeleteTag)
+    menu.renderAllTags(fileTags, allTags, onToggleTag)
+    menu.finalize()
+  }
+
   async function handleFileLoaded(url: string): Promise<void> {
     const filepath = normalizeFileUrl(url)
     const contextDir = findContext(filepath, preferences.contextDirs())
@@ -28,31 +101,6 @@ export function createController({
 
   function handleFileEnded(): void {
     menu.clear()
-  }
-
-  async function refreshTags(contextDir: string, filepath: string): Promise<void> {
-    const fileTags = await mediaManager.listTags(contextDir, filepath)
-    const allTags = await mediaManager.listAllTags(contextDir)
-
-    menu.render({
-      fileTags,
-      allTags,
-      onAddTag: async () => {
-        try {
-          const tag = host.prompt('Add new tag')
-          if (tag === null) {
-            throw new Error('No tag passed')
-          }
-
-          await mediaManager.addTag(contextDir, filepath, tag)
-          host.notify(`Tag '${tag}' added`)
-          await refreshTags(contextDir, filepath)
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error)
-          host.notify(msg)
-        }
-      },
-    })
   }
 
   return {

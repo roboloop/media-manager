@@ -1,62 +1,35 @@
-import { IinaHost } from '../platform/iina'
-import { createKeyBindingGenerator } from '../shared/key-binding'
-import { PreferencesService } from './preferences'
+import {IinaHost} from '../platform/iina'
+import {createKeyBindingGenerator} from '../shared/key-binding'
+import {PreferencesService} from './preferences'
 
 export function createMenuService(host: IinaHost, preferences: PreferencesService) {
-  const fileTagsTitle = 'File tags'
   const allTagsTitle = 'All tags'
-  const addTagTitle = 'Add tag'
+  const createTagTitle = 'Create tag'
+  const deleteTagTitle = 'Delete tag'
 
-  function clear(): void {
-    host.menu.removeAllItems()
-  }
-
-  function render({
-    fileTags,
-    allTags,
-    onAddTag,
-  }: {
-    fileTags: string[]
-    allTags: string[]
-    onAddTag: () => void
-  }): void {
-    clear()
-    renderFileTags(fileTags)
-    renderAllTags(allTags)
-    renderAddTag(onAddTag)
-  }
-
-  function renderFileTags(tags: string[]): void {
-    const root = host.menu.item(fileTagsTitle, undefined, {enabled: false})
-    const items = tags.length > 0 ? tags : ['No tags']
-
-    for (const tag of items) {
-      const item = host.menu.item(tag, undefined, {enabled: false})
-      root.addSubMenuItem(item)
-    }
-
-    host.menu.addItem(root)
-  }
-
-  function renderAllTags(tags: string[]): void {
+  function renderAllTags(fileTags: string[], allTags: string[], onToggleTag: (tag: string) => void): void {
     const root = host.menu.item(allTagsTitle)
 
-    if (tags.length === 0) {
+    if (allTags.length === 0) {
       const item = host.menu.item('No tags', undefined, {enabled: false})
       root.addSubMenuItem(item)
       host.menu.addItem(root)
       return
     }
 
-    const generator = createKeyBindingGenerator(preferences.keyBindingPrefixes(), tags.length)
+    const fileTagSet = new Set(fileTags)
+    const generator = createKeyBindingGenerator(preferences.keyBindingPrefixes(), allTags.length)
 
-    for (const tag of tags) {
+    for (const tag of allTags) {
       const result = generator.next()
       const keyBinding = result.done ? '' : result.value
       const tagMenu = host.menu.item(tag, () => {
-        host.notify(`clicked ${tag}`)
-        tagMenu.selected = !tagMenu.selected
-      }, {enabled: true, keyBinding, selected: true})
+        onToggleTag(tag)
+      }, {
+        enabled: true,
+        keyBinding,
+        selected: fileTagSet.has(tag),
+      })
       root.addSubMenuItem(tagMenu)
     }
 
@@ -64,14 +37,28 @@ export function createMenuService(host: IinaHost, preferences: PreferencesServic
     host.menu.addItem(root)
   }
 
-  function renderAddTag(handler: () => void): void {
-    const item = host.menu.item(addTagTitle, handler, {enabled: true, keyBinding: 'Shift+Alt+A'})
+  function renderChangeTags(onCreateTag: () => void, onDeleteTag: () => void): void {
+    const createTagMenu = host.menu.item(createTagTitle, onCreateTag, {enabled: true, keyBinding: 'Shift+Alt+C'})
+    const deleteTagMenu = host.menu.item(deleteTagTitle, onDeleteTag, {enabled: true, keyBinding: 'Shift+Alt+D'})
+    const item = host.menu.item("Change tags")
+    item.addSubMenuItem(createTagMenu)
+    item.addSubMenuItem(deleteTagMenu)
     host.menu.addItem(item)
+  }
+
+  function clear(): void {
+    host.menu.removeAllItems()
+  }
+
+  function finalize(): void {
+    host.menu.forceUpdate()
   }
 
   return {
     clear,
-    render,
+    renderAllTags,
+    renderChangeTags,
+    finalize,
   }
 }
 

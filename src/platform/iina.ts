@@ -4,8 +4,11 @@ export function createIinaHost(iinaGlobal: IINA.IINAGlobal) {
     event: iinaGlobal.event,
     menu: iinaGlobal.menu,
     preferences: iinaGlobal.preferences,
-    notify(message: string): void {
+    notify(message: string, payload?: string): void {
       iinaGlobal.core.osd(message)
+      if (typeof payload === 'string') {
+        iinaGlobal.console.error(`${message}\n${payload}`)
+      }
     },
     prompt(message: string): string | null {
       const value = iinaGlobal.utils.prompt(message)

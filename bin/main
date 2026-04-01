@@ -7,7 +7,6 @@ command -v ffprobe &> /dev/null || { echo "ffprobe not found"; exit 1; }
 CONTEXT_DIR="${CONTEXT_DIR:-"$(pwd)"}"
 CONTEXT_DIR="${CONTEXT_DIR%%/}"
 CONTEXT_DIR="$(realpath "${CONTEXT_DIR}")"
-echo "${CONTEXT_DIR}" >> "file.log"
 DATABASE="${CONTEXT_DIR}/${DATABASE:-media.sqlite3}"
 VIDEO_EXTENSIONS="${VIDEO_EXTENSIONS:-3g2 3gp avi divx flv m4a m4v mkv mov mp4 mpeg mpg ts webm wmv}"
 IMAGE_EXTENSIONS="${IMAGE_EXTENSIONS:-gif heic jpg jpeg png webp}"
@@ -80,7 +79,8 @@ init() {
   create table media_tags (
     media_id integer not null references media (id),
     tag_id integer not null references tags (id),
-    created_at text not null default (datetime())
+    created_at text not null default (datetime()),
+    unique (media_id, tag_id)
   );
 SQL
 )"
@@ -101,6 +101,7 @@ insert_media() {
   local has_audio="${10}"
 
   sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
     --cmd ".parameter set :filepath \"${filepath}\"" \
     --cmd ".parameter set :type ${type}" \
     --cmd ".parameter set :hash ${hash}" \
@@ -120,85 +121,16 @@ SQL
     )"
 }
 
-insert_tag() {
-  local tag="$1"
-  tag="$(escape_sql "${tag}")"
-
-  sqlite3 "${DATABASE}" \
-    --cmd ".parameter set :name \"${tag}\"" \
-    "$(cat <<SQL
-        insert or ignore into tags (name) values (:name)
-SQL
-    )"
-}
-
-insert_media_tag() {
-  local filepath="$1"
-  filepath="$(escape_sql "${filepath}")"
-
-  local tag="$2"
-  tag="$(escape_sql "${tag}")"
-
-  sqlite3 "${DATABASE}" \
-    --cmd ".parameter set :filepath \"${filepath}\"" \
-    --cmd ".parameter set :name \"${tag}\"" \
-    "$(cat <<SQL
-        insert or ignore into media_tags (media_id, tag_id)
-        ${select:-select} media.id, tags.id from media, tags
-        where media.filepath = :filepath and tags.name = :name
-SQL
-    )"
-}
-
-delete_media_tag() {
-  local filepath="$1"
-  filepath="$(escape_sql "${filepath}")"
-  local tag="$2"
-  tag="$(escape_sql "${tag}")"
-
-  sqlite3 "${DATABASE}" \
-    --cmd ".parameter set :filepath \"${filepath}\"" \
-    --cmd ".parameter set :name \"${tag}\"" \
-    "$(cat <<SQL
-        delete from media_tags
-        where media_id in (${select:-select} id from media where filepath = :filepath)
-        and tag_id in (${select:-select} id from tags where name = :name)
-SQL
-    )"
-}
-
-select_media_tag() {
-  local filepath="$1"
-  filepath="$(escape_sql "${filepath}")"
-
-  sqlite3 "${DATABASE}" \
-    --cmd ".parameter set :filepath \"${filepath}\"" \
-    "$(cat <<SQL
-        ${select:-select} tags.name from media_tags
-        inner join tags on tags.id = media_tags.tag_id
-        inner join media on media.id = media_tags.media_id
-        where media.filepath = :filepath
-SQL
-    )"
-}
-
-select_tags() {
-  sqlite3 "${DATABASE}" \
-    "$(cat <<SQL
-      ${select:-select} tags.name from tags
-      order by tags.created_at
-SQL
-    )"
-}
-
 select_media() {
-  local select_sql="select filepath from media"
-
-  sqlite3 "${DATABASE}" "${select_sql}"
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    "select filepath from media"
 }
 
 select_random() {
-  sqlite3 "${DATABASE}" "select filepath from media order by random() limit 1"
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    "select filepath from media order by random() limit 1"
 }
 
 find_videos() {
@@ -283,34 +215,6 @@ sync() {
   done < <(non_synced_files)
 }
 
-add_tag() {
-  local filepath="$1"
-  filepath="$(realpath "${filepath}")"
-  local tag="$2"
-
-  insert_tag "${tag}"
-  insert_media_tag "${filepath##"${CONTEXT_DIR}"}" "${tag}"
-}
-
-drop_tag() {
-  local filepath="$1"
-  filepath="$(realpath "${filepath}")"
-  local tag="$2"
-
-  delete_media_tag "${filepath##"${CONTEXT_DIR}"}" "${tag}"
-}
-
-list_tags() {
-  local filepath="$1"
-  filepath="$(realpath "${filepath}")"
-
-  select_media_tag "${filepath##"${CONTEXT_DIR}"}"
-}
-
-list_all_tags() {
-  select_tags
-}
-
 open_random() {
   local filepath
   filepath="$(select_random)"
@@ -319,17 +223,123 @@ open_random() {
   open "${CONTEXT_DIR}${filepath}"
 }
 
+list_tags() {
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    "$(cat <<SQL
+      ${select:-select} tags.name from tags
+      order by tags.created_at
+SQL
+    )"
+}
+
+create_tag() {
+  local tag_name="$1"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    "$(cat <<SQL
+        insert or ignore into tags (name) values (:tag_name)
+SQL
+    )"
+}
+
+delete_tag() {
+  local tag_name="$1"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    "$(cat <<SQL
+        delete from tags where name = :tag_name
+SQL
+    )"
+}
+
+sql_filepath() {
+  local filepath="$1"
+  filepath="$(realpath "${filepath}")"
+  filepath="${filepath##"${CONTEXT_DIR}"}"
+  filepath="$(escape_sql "${filepath}")"
+
+  echo "${filepath}"
+}
+
+file_tags() {
+  local filepath="$1"
+  filepath="$(sql_filepath "${filepath}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    "$(cat <<SQL
+        ${select:-select} tags.name from media_tags
+        inner join tags on tags.id = media_tags.tag_id
+        inner join media on media.id = media_tags.media_id
+        where media.filepath = :filepath
+SQL
+    )"
+}
+
+assign_tag() {
+  local filepath="$1"
+  filepath="$(sql_filepath "${filepath}")"
+
+  local tag_name="$2"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    "$(cat <<SQL
+        insert into media_tags (media_id, tag_id)
+        values (
+          (${select:-select} id from media where filepath = :filepath),
+          (${select:-select} id from tags where name = :tag_name)
+        ) on conflict do nothing
+SQL
+    )"
+}
+
+revoke_tag() {
+  local filepath="$1"
+  filepath="$(sql_filepath "${filepath}")"
+
+  local tag_name="$2"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    "$(cat <<SQL
+        delete from media_tags where
+        media_id = (${select:-select} id from media where filepath = :filepath) and
+        tag_id = (${select:-select} id from tags where name = :tag_name)
+SQL
+    )"
+}
+
 main() {
   local cmd="$1"; shift
 
   case "${cmd}" in
     init) init "$@" ;;
     sync) sync "$@" ;;
-    add_tag) add_tag "$@" ;;
-    drop_tag) drop_tag "$@" ;;
-    list_tags) list_tags "$@" ;;
-    list_all_tags) list_all_tags "$@" ;;
     open_random) open_random "$@" ;;
+
+    list_tags) list_tags "$@" ;;
+    create_tag) create_tag "$@" ;;
+    delete_tag) delete_tag "$@" ;;
+
+    file_tags) file_tags "$@" ;;
+    assign_tag) assign_tag "$@" ;;
+    revoke_tag) revoke_tag "$@" ;;
+
     *) echo "Command ${cmd} not found" >&2 && exit 1 ;;
   esac
 }

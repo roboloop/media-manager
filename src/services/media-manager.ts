@@ -15,7 +15,6 @@ export class MediaManagerCommandError extends Error {
     },
   ) {
     super(message)
-    this.name = 'MediaManagerCommandError'
     this.args = options.args
     this.status = options.status
     this.stderr = options.stderr
@@ -44,76 +43,78 @@ export async function createMediaManagerService(host: IinaHost, preferences: Pre
     const { status, stderr } = await run(args, contextDir)
 
     if (status !== 0) {
-      throw new MediaManagerCommandError('Failed to init', {
-        args,
-        status,
-        stderr,
-      })
+      throw new MediaManagerCommandError('Failed to init', { args, status, stderr })
     }
   }
 
-  async function addTag(contextDir: string, filepath: string, tag: string): Promise<void> {
-    const args = ['add_tag', filepath, tag]
-    const { status, stderr } = await run(args, contextDir)
-
-    if (status !== 0) {
-      throw new MediaManagerCommandError('Failed to add tag', {
-        args,
-        status,
-        stderr,
-      })
-    }
-  }
-
-  async function dropTag(contextDir: string, filepath: string, tag: string): Promise<void> {
-    const args = ['drop_tag', filepath, tag]
-    const { status, stderr } = await run(args, contextDir)
-
-    if (status !== 0) {
-      throw new MediaManagerCommandError('Failed to drop tag', {
-        args,
-        status,
-        stderr,
-      })
-    }
-  }
-
-  async function listTags(contextDir: string, filepath: string): Promise<string[]> {
-    const args = ['list_tags', filepath]
+  async function listTags(contextDir: string): Promise<string[]> {
+    const args = ['list_tags']
     const { status, stdout, stderr } = await run(args, contextDir)
 
     if (status !== 0) {
-      throw new MediaManagerCommandError('Failed to list tags', {
-        args,
-        status,
-        stderr,
-      })
+      throw new MediaManagerCommandError('Failed to list tags', { args, status, stderr })
     }
 
     return stdout.split(/\r?\n/).filter((tag) => tag.length > 0)
   }
 
-  async function listAllTags(contextDir: string): Promise<string[]> {
-    const args = ['list_all_tags']
+  async function createTag(contextDir: string, tag: string): Promise<void> {
+    const args = ['create_tag', tag]
+    const { status, stderr } = await run(args, contextDir)
+
+    if (status !== 0) {
+      throw new MediaManagerCommandError('Failed to create tag', { args, status, stderr })
+    }
+  }
+
+  async function deleteTag(contextDir: string, tag: string): Promise<void> {
+    const args = ['delete_tag', tag]
+    const { status, stderr } = await run(args, contextDir)
+
+    if (status !== 0) {
+      throw new MediaManagerCommandError('Failed to delete tag', { args, status, stderr })
+    }
+  }
+
+  async function fileTags(contextDir: string, filepath: string): Promise<string[]> {
+    const args = ['file_tags', filepath]
     const { status, stdout, stderr } = await run(args, contextDir)
 
     if (status !== 0) {
-      throw new MediaManagerCommandError('Failed to list all tags', {
-        args,
-        status,
-        stderr,
-      })
+      throw new MediaManagerCommandError('Failed to list file tags', { args, status, stderr })
     }
 
     return stdout.split(/\r?\n/).filter((tag) => tag.length > 0)
+  }
+
+  async function assignTag(contextDir: string, filepath: string, tag: string): Promise<void> {
+    const args = ['assign_tag', filepath, tag]
+    const { status, stderr } = await run(args, contextDir)
+
+    if (status !== 0) {
+      throw new MediaManagerCommandError('Failed to assign tag', { args, status, stderr })
+    }
+  }
+
+  async function revokeTag(contextDir: string, filepath: string, tag: string): Promise<void> {
+    const args = ['revoke_tag', filepath, tag]
+    const { status, stderr } = await run(args, contextDir)
+
+    if (status !== 0) {
+      throw new MediaManagerCommandError('Failed to revoke tag', { args, status, stderr })
+    }
   }
 
   return {
     init,
-    addTag,
-    dropTag,
+
     listTags,
-    listAllTags,
+    createTag,
+    deleteTag,
+
+    fileTags,
+    assignTag,
+    revokeTag,
   }
 }
 
