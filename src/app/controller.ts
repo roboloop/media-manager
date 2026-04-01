@@ -90,12 +90,13 @@ export function createController({
 
   async function handleFileLoaded(url: string): Promise<void> {
     const filepath = normalizeFileUrl(url)
-    const contextDir = findContext(filepath, preferences.contextDirs())
+    const contextDir = getContext(filepath, preferences.contextDirs())
 
     if (!host.exists(contextDir)) {
       await mediaManager.init(contextDir)
     }
 
+    host.notify(`Context dir ${contextDir}`)
     await refreshTags(contextDir, filepath)
   }
 
@@ -109,7 +110,7 @@ export function createController({
   }
 }
 
-function findContext(filepath: string, contextDirs: string[]): string {
+function getContext(filepath: string, contextDirs: string[]): string {
   for (const contextDir of contextDirs) {
     if (filepath.startsWith(contextDir)) {
       return contextDir
