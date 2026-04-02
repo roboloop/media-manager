@@ -46,6 +46,34 @@ export function createMenuService(host: IinaHost, preferences: PreferencesServic
     host.menu.addItem(item)
   }
 
+  function renderOverlay(
+    currentMode: string,
+    onSelectMode: (mode: 'none' | 'non_clickable' | 'clickable') => void,
+  ): void {
+    const root = host.menu.item('Overlay')
+
+    const noneItem = host.menu.item('None', () => onSelectMode('none'), {
+      enabled: true,
+      selected: currentMode === 'none',
+      keyBinding: 'Shift+Alt+Q',
+    })
+    const nonClickableItem = host.menu.item('Non clickable', () => onSelectMode('non_clickable'), {
+      enabled: true,
+      selected: currentMode === 'non_clickable',
+      keyBinding: 'Shift+Alt+W',
+    })
+    const clickableItem = host.menu.item('Clickable', () => onSelectMode('clickable'), {
+      enabled: true,
+      selected: currentMode === 'clickable',
+      keyBinding: 'Shift+Alt+E',
+    })
+
+    root.addSubMenuItem(noneItem)
+    root.addSubMenuItem(nonClickableItem)
+    root.addSubMenuItem(clickableItem)
+    host.menu.addItem(root)
+  }
+
   function clear(): void {
     host.menu.removeAllItems()
   }
@@ -58,6 +86,7 @@ export function createMenuService(host: IinaHost, preferences: PreferencesServic
     clear,
     renderAllTags,
     renderChangeTags,
+    renderOverlay,
     finalize,
   }
 }

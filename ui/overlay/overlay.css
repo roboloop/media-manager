@@ -1,0 +1,22 @@
+body {
+    color: #fff;
+    text-shadow:
+        -1px -1px 0 #000,
+         1px -1px 0 #000,
+        -1px  1px 0 #000,
+         1px  1px 0 #000,
+         0   -2px 0 #000,
+         0    2px 0 #000,
+        -2px  0   0 #000,
+         2px  0   0 #000,
+         0    0  4px rgba(0, 0, 0, 0.7);
+}
+
+input[type="checkbox"] {
+    accent-color: #fff;
+    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+}
+
+li::marker {
+    color: #fff;
+}

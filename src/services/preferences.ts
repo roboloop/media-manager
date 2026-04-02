@@ -41,10 +41,27 @@ export function createPreferencesService(host: IinaHost) {
       .filter((path) => path.length > 0)
   }
 
+  type OverlayMode = 'none' | 'non_clickable' | 'clickable'
+  const validOverlayModes: OverlayMode[] = ['none', 'non_clickable', 'clickable']
+
+  function overlayMode(): OverlayMode {
+    const value = host.preferences.get(preferenceKeys.overlayMode)
+    if (typeof value === 'string' && validOverlayModes.includes(value as OverlayMode)) {
+      return value as OverlayMode
+    }
+    return 'none'
+  }
+
+  function setOverlayMode(mode: OverlayMode): void {
+    host.preferences.set(preferenceKeys.overlayMode, mode)
+  }
+
   return {
     mediaManagerPath,
     contextDirs,
     keyBindingPrefixes,
+    overlayMode,
+    setOverlayMode,
   }
 }
 

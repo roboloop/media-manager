@@ -4,7 +4,7 @@ import {createNotifyPlugin} from './scripts/notify-plugin.mjs';
 import copy from 'rollup-plugin-copy'
 import {renderTemplate} from "./scripts/render-preferences-template.mjs";
 
-const notify = createNotifyPlugin(2)
+const notify = createNotifyPlugin(3)
 
 export default defineConfig([
   {
@@ -21,13 +21,25 @@ export default defineConfig([
         hook: 'writeBundle',
         targets: [
           {
-            src: 'ui/preferences.html',
+            src: 'ui/preferences/preferences.html',
             dest: 'dist',
             transform: (contents) => renderTemplate(contents.toString()),
           },
+          {src: 'ui/preferences/preferences.css', dest: 'dist'},
+          {src: 'ui/overlay/overlay.html', dest: 'dist'},
+          {src: 'ui/overlay/overlay.css', dest: 'dist'},
         ],
       }),
     ],
+  },
+  {
+    input: 'src/overlay.ts',
+    output: {
+      file: 'dist/overlay.js',
+      format: 'esm',
+      sourcemap: true,
+    },
+    plugins: [typescript(), notify()],
   },
   {
     input: 'src/global.ts',

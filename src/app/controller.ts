@@ -74,6 +74,30 @@ export function createController({
     }
   }
 
+  function applyOverlayMode(
+    mode: 'none' | 'non_clickable' | 'clickable',
+    contextDir: string,
+    filepath: string,
+    allTags: string[],
+    fileTags: string[],
+  ): void {
+    if (mode === 'none') {
+      iina.overlay.hide()
+      return
+    }
+
+    iina.overlay.loadFile("./dist/overlay.html")
+    iina.overlay.setClickable(mode === 'clickable')
+    iina.overlay.onMessage("ready", () => {
+      iina.overlay.postMessage("tags", {allTags, fileTags})
+    })
+    iina.overlay.onMessage("toggle-tag", async ({tag}: {tag: string}) => {
+      const onToggleTag = toggleTagHandler(contextDir, filepath, fileTags)
+      await onToggleTag(tag)
+    })
+    iina.overlay.show()
+  }
+
   async function refreshTags(contextDir: string, filepath: string): Promise<void> {
     const allTags = await mediaManager.listTags(contextDir)
     const fileTags = await mediaManager.fileTags(contextDir, filepath)
@@ -81,10 +105,18 @@ export function createController({
     const onCreateTag = createTagHandler(contextDir, filepath)
     const onDeleteTag = deleteTagHandler(contextDir, filepath)
     const onToggleTag = toggleTagHandler(contextDir, filepath, fileTags)
+    const currentMode = preferences.overlayMode()
+    applyOverlayMode(currentMode, contextDir, filepath, allTags, fileTags)
+
+    const onSelectOverlayMode = (mode: 'none' | 'non_clickable' | 'clickable') => {
+      preferences.setOverlayMode(mode)
+      refreshTags(contextDir, filepath)
+    }
 
     menu.clear()
     menu.renderChangeTags(onCreateTag, onDeleteTag)
     menu.renderAllTags(fileTags, allTags, onToggleTag)
+    menu.renderOverlay(currentMode, onSelectOverlayMode)
     menu.finalize()
   }
 

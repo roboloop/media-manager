@@ -8,7 +8,7 @@
   "entry": "dist/main.js",
   "globalEntry": "dist/global.js",
   "sidebarTab": {
-    "name": "Tab"
+    "name": "Title"
   },
   "permissions": [
     "show-osd",
@@ -24,6 +24,7 @@
   "preferenceDefaults": {
     "media_manager_path": "/path/to/media-manager/bin/main",
     "context_dirs": "/path/to/media-files;/path/to/other-media-files",
-    "key_binding_prefixes": "Shift+Ctrl;Shift+Alt;Shift+Meta;"
+    "key_binding_prefixes": "Shift+Ctrl;Shift+Alt;Shift+Meta;",
+    "overlay_mode": "none"
   }
 }

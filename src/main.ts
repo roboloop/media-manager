@@ -16,7 +16,9 @@ async function main() {
     preferences,
   })
 
+
   host.event.on("iina.file-loaded", async (url) => {
+    iina.overlay.loadFile("./dist/overlay.html")
     try {
       await controller.handleFileLoaded(url)
     } catch (error) {
