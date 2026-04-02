@@ -215,7 +215,24 @@ sync() {
   done < <(non_synced_files)
 }
 
+stats() {
+  sqlite3 "${DATABASE}" \
+    "$(cat <<SQL
+      ${select:-select}
+          coalesce(tags.name, 'no tags') as tag_name,
+          count(*) as media_count
+      from media
+      left join media_tags on media_tags.media_id = media.id
+      left join tags on tags.id = media_tags.tag_id
+      group by tags.name
+      order by media_count desc
+SQL
+    )"
+}
+
 open_random() {
+  local
+
   local filepath
   filepath="$(select_random)"
 
@@ -330,6 +347,7 @@ main() {
   case "${cmd}" in
     init) init "$@" ;;
     sync) sync "$@" ;;
+    stats) stats "$@" ;;
     open_random) open_random "$@" ;;
 
     list_tags) list_tags "$@" ;;
