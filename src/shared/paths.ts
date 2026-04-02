@@ -1,3 +1,3 @@
 export function normalizeFileUrl(filepath: string): string {
-  return filepath.replace(/^file:\/\//, '')
+  return decodeURIComponent(filepath).replace(/^file:\/\//, '')
 }

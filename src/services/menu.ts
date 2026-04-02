@@ -38,7 +38,7 @@ export function createMenuService(host: IinaHost, preferences: PreferencesServic
   }
 
   function renderChangeTags(onCreateTag: () => void, onDeleteTag: () => void): void {
-    const createTagMenu = host.menu.item(createTagTitle, onCreateTag, {enabled: true, keyBinding: 'Shift+Alt+C'})
+    const createTagMenu = host.menu.item(createTagTitle, onCreateTag, {enabled: true, keyBinding: 'Shift+Alt+A'})
     const deleteTagMenu = host.menu.item(deleteTagTitle, onDeleteTag, {enabled: true, keyBinding: 'Shift+Alt+D'})
     const item = host.menu.item("Change tags")
     item.addSubMenuItem(createTagMenu)
