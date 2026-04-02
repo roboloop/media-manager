@@ -5,15 +5,31 @@ interface IinaWebView {
 
 const webview = (globalThis as unknown as {iina: IinaWebView}).iina
 
-function renderTags(allTags: string[], fileTags: string[]): void {
-  const ol = document.querySelector('ol')!
-  ol.innerHTML = ''
+function abbreviateKeyBinding(kb: string): string {
+  if (kb === '') return ''
+  const parts = kb.split('+')
+  const last = parts.pop()!
+  const abbreviated = parts.map(p => p[0].toUpperCase())
+  abbreviated.push(last)
+  return abbreviated.join('+')
+}
+
+function renderTags(allTags: string[], fileTags: string[], keyBindings: string[]): void {
+  const ul = document.querySelector('ul')!
+  ul.innerHTML = ''
 
   const fileTagSet = new Set(fileTags)
 
-  for (const tag of allTags) {
+  for (let i = 0; i < allTags.length; i++) {
+    const tag = allTags[i]
+    const kb = keyBindings[i] ?? ''
+
     const li = document.createElement('li')
     li.toggleAttribute('data-clickable')
+
+    const hotkey = document.createElement('span')
+    hotkey.className = 'hotkey'
+    hotkey.textContent = abbreviateKeyBinding(kb)
 
     const checkbox = document.createElement('input')
     checkbox.type = 'checkbox'
@@ -29,12 +45,12 @@ function renderTags(allTags: string[], fileTags: string[]): void {
     label.textContent = tag
     label.toggleAttribute('data-clickable')
 
-    li.append(checkbox, label)
-    ol.appendChild(li)
+    li.append(hotkey, checkbox, label)
+    ul.appendChild(li)
   }
 }
 
-webview.onMessage("tags", ({allTags, fileTags}: {allTags: string[], fileTags: string[]}) => {
-  renderTags(allTags, fileTags)
+webview.onMessage("tags", ({allTags, fileTags, keyBindings}: {allTags: string[], fileTags: string[], keyBindings: string[]}) => {
+  renderTags(allTags, fileTags, keyBindings)
 })
 webview.postMessage("ready")

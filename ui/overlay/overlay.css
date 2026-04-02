@@ -1,4 +1,6 @@
 body {
+    margin: 0;
+    padding: 8px;
     color: #fff;
     text-shadow:
         -1px -1px 0 #000,
@@ -12,11 +14,25 @@ body {
          0    0  4px rgba(0, 0, 0, 0.7);
 }
 
+ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: inline-block;
+}
+
+li {
+    white-space: nowrap;
+    cursor: default;
+}
+
+.hotkey {
+    display: inline-block;
+    min-width: 5ch;
+    margin-right: 4px;
+}
+
 input[type="checkbox"] {
     accent-color: #fff;
     filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
-}
-
-li::marker {
-    color: #fff;
 }

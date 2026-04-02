@@ -3,6 +3,7 @@ import { MenuService } from '../services/menu'
 import {MediaManagerCommandError, MediaManagerService} from '../services/media-manager'
 import { PreferencesService } from '../services/preferences'
 import { normalizeFileUrl } from '../shared/paths'
+import { createKeyBindingGenerator } from '../shared/key-binding'
 
 export function createController({
   host,
@@ -55,7 +56,7 @@ export function createController({
 
   function toggleTagHandler(contextDir: string, filepath: string, fileTags: string[]): (tagName: string) => void {
     const fileTagsSet = new Set(fileTags)
-    return async function (tagName: string) {
+    return async function (tagName: string): Promise<void> {
       try {
         if (!fileTagsSet.has(tagName)) {
           await mediaManager.assignTag(contextDir, filepath, tagName)
@@ -88,8 +89,11 @@ export function createController({
 
     iina.overlay.loadFile("./dist/overlay.html")
     iina.overlay.setClickable(mode === 'clickable')
+    const generator = createKeyBindingGenerator(preferences.keyBindingPrefixes(), allTags.length)
+    const keyBindings = Array.from(generator)
+
     iina.overlay.onMessage("ready", () => {
-      iina.overlay.postMessage("tags", {allTags, fileTags})
+      iina.overlay.postMessage("tags", {allTags, fileTags, keyBindings})
     })
     iina.overlay.onMessage("toggle-tag", async ({tag}: {tag: string}) => {
       const onToggleTag = toggleTagHandler(contextDir, filepath, fileTags)
