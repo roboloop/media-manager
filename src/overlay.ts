@@ -14,8 +14,16 @@ function abbreviateKeyBinding(kb: string): string {
   return abbreviated.join('+')
 }
 
+const ul = document.querySelector('ul')!
+
+ul.addEventListener('change', (e) => {
+  const target = e.target
+  if (target instanceof HTMLInputElement && target.dataset.tag) {
+    webview.postMessage("toggle-tag", { tag: target.dataset.tag })
+  }
+})
+
 function renderTags(allTags: string[], fileTags: string[], keyBindings: string[]): void {
-  const ul = document.querySelector('ul')!
   ul.innerHTML = ''
 
   const fileTagSet = new Set(fileTags)
@@ -36,9 +44,7 @@ function renderTags(allTags: string[], fileTags: string[], keyBindings: string[]
     checkbox.id = `item-${tag}`
     checkbox.checked = fileTagSet.has(tag)
     checkbox.toggleAttribute('data-clickable')
-    checkbox.addEventListener('change', () => {
-      webview.postMessage("toggle-tag", {tag})
-    })
+    checkbox.dataset.tag = tag
 
     const label = document.createElement('label')
     label.htmlFor = checkbox.id
