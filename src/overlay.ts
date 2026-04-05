@@ -33,7 +33,6 @@ function renderTags(allTags: string[], fileTags: string[], keyBindings: string[]
     const kb = keyBindings[i] ?? ''
 
     const li = document.createElement('li')
-    li.toggleAttribute('data-clickable')
 
     const hotkey = document.createElement('span')
     hotkey.className = 'hotkey'

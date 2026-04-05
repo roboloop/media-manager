@@ -47,6 +47,22 @@ export async function createMediaManagerService(host: IinaHost, preferences: Pre
     }
   }
 
+  async function syncFile(contextDir: string, filepath: string): Promise<void> {
+    const args = ['sync_file', filepath]
+    const { status, stderr } = await run(args, contextDir)
+
+    if (status !== 0) {
+      throw new MediaManagerCommandError('Failed to sync file', { args, status, stderr })
+    }
+  }
+
+  async function isSynced(contextDir: string, filepath: string): Promise<boolean> {
+    const args = ['is_synced', filepath]
+    const { status } = await run(args, contextDir)
+
+    return status === 0
+  }
+
   async function listTags(contextDir: string): Promise<string[]> {
     const args = ['list_tags']
     const { status, stdout, stderr } = await run(args, contextDir)
@@ -107,6 +123,8 @@ export async function createMediaManagerService(host: IinaHost, preferences: Pre
 
   return {
     init,
+    syncFile,
+    isSynced,
 
     listTags,
     createTag,

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -eEuo pipefail
+trap 'echo "ERROR: ${BASH_SOURCE[0]:-$0}:${LINENO} command \"${BASH_COMMAND}\" failed with code $?" >&2; exit 1' ERR
 
 command -v sqlite3 &> /dev/null || { echo "sqlite3 not found"; exit 1; }
 command -v ffprobe &> /dev/null || { echo "ffprobe not found"; exit 1; }
@@ -43,6 +44,14 @@ escape_sql() {
   printf "%s" "$1" | sed 's/"/\\\"/g'
 }
 
+database_filepath() {
+  local filepath="$1"
+  filepath="$(realpath "${filepath}")"
+  filepath="${filepath##"${CONTEXT_DIR}"}"
+
+  echo "${filepath}"
+}
+
 resolution_to_ratio() {
   local resolution="$1"
   if awk -Fx '{print $1/$2}' <<< "${resolution}" &> /dev/null; then
@@ -67,19 +76,19 @@ init() {
     resolution text not null,
     ratio text not null,
     has_audio bool not null default false,
-    created_at text not null default (datetime())
+    created_at text not null default (strftime('%Y-%m-%d %H:%M:%f', 'now'))
   );
 
   create table tags (
     id integer primary key,
     name text not null unique,
-    created_at text not null default (datetime())
+    created_at text not null default (strftime('%Y-%m-%d %H:%M:%f', 'now'))
   );
 
   create table media_tags (
     media_id integer not null references media (id),
     tag_id integer not null references tags (id),
-    created_at text not null default (datetime()),
+    created_at text not null default (strftime('%Y-%m-%d %H:%M:%f', 'now')),
     unique (media_id, tag_id)
   );
 SQL
@@ -201,7 +210,9 @@ handle_file() {
   local has_audio
   has_audio="$(calculate_has_audio "${filepath}")" || return
 
-  insert_media "${filepath##"${CONTEXT_DIR}"}" "${type}" "${hash}" "${duration}" "${duration_human}" "${size}" "${size_human}" "${resolution}" "${ratio}" "${has_audio}"
+  filepath="$(database_filepath "${filepath}")"
+
+  insert_media "${filepath}" "${type}" "${hash}" "${duration}" "${duration_human}" "${size}" "${size_human}" "${resolution}" "${ratio}" "${has_audio}"
 }
 
 sync() {
@@ -213,6 +224,29 @@ sync() {
     echo "Starting processing ${filepath}" >&2
     handle_file "${filepath}" || echo "Failed to handle ${filepath}" >&2
   done < <(non_synced_files)
+}
+
+sync_file() {
+  local filepath="$1"
+
+  handle_file "${filepath}" || echo "Failed to handle ${filepath}" >&2
+}
+
+is_synced() {
+  local filepath="$1"
+  filepath="$(database_filepath "${filepath}")"
+  filepath="$(escape_sql "${filepath}")"
+
+  local result
+  result="$(sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :filepath \"${filepath}\"" \
+    "$(cat <<SQL
+      ${select:-select} 1 from media where filepath = :filepath
+SQL
+    )"
+  )"
+
+  [[ -n "${result}" ]] && return 0 || return 1
 }
 
 stats() {
@@ -245,7 +279,7 @@ list_tags() {
     --cmd "pragma foreign_keys = on" \
     "$(cat <<SQL
       ${select:-select} tags.name from tags
-      order by tags.created_at
+      order by tags.created_at asc
 SQL
     )"
 }
@@ -276,18 +310,51 @@ SQL
     )"
 }
 
-sql_filepath() {
-  local filepath="$1"
-  filepath="$(realpath "${filepath}")"
-  filepath="${filepath##"${CONTEXT_DIR}"}"
-  filepath="$(escape_sql "${filepath}")"
+move_tag_after() {
+  local tag_name="$1"
+  local after_tag_name="${2:-}"
+  tag_name="$(escape_sql "${tag_name}")"
+  after_tag_name="$(escape_sql "${after_tag_name}")"
 
-  echo "${filepath}"
+  local before
+  before="$(sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :tag_name \"${after_tag_name}\"" \
+    "$(cat <<SQL
+      ${select:-select} coalesce(
+        (${select:-select} created_at from tags where name = :tag_name),
+        (${select:-select} (strftime('%Y-%m-%d %H:%M:%f', julianday(created_at), '-10 seconds')) from tags order by created_at asc limit 1)
+      )
+SQL
+    )"
+)"
+
+  local after
+  after="$(sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :created_at \"${before}\"" \
+    "$(cat <<SQL
+      ${select:-select} coalesce(
+        (${select:-select} created_at from tags where created_at > :created_at order by created_at asc limit 1),
+        (${select:-select} (strftime('%Y-%m-%d %H:%M:%f', julianday(created_at), '+10 seconds')) from tags order by created_at desc limit 1)
+      )
+SQL
+    )"
+)"
+
+  sqlite3 "${DATABASE}" \
+    --cmd ".parameter set :before \"${before}\"" \
+    --cmd ".parameter set :after \"${after}\"" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    "$(cat <<SQL
+        update tags set created_at = strftime('%Y-%m-%d %H:%M:%f', (julianday(:before) + julianday(:after)) / 2.0)
+        where name = :tag_name
+SQL
+    )"
 }
 
 file_tags() {
   local filepath="$1"
-  filepath="$(sql_filepath "${filepath}")"
+  filepath="$(database_filepath "${filepath}")"
+  filepath="$(escape_sql "${filepath}")"
 
   sqlite3 "${DATABASE}" \
     --cmd "pragma foreign_keys = on" \
@@ -303,7 +370,8 @@ SQL
 
 assign_tag() {
   local filepath="$1"
-  filepath="$(sql_filepath "${filepath}")"
+  filepath="$(database_filepath "${filepath}")"
+  filepath="$(escape_sql "${filepath}")"
 
   local tag_name="$2"
   tag_name="$(escape_sql "${tag_name}")"
@@ -324,7 +392,8 @@ SQL
 
 revoke_tag() {
   local filepath="$1"
-  filepath="$(sql_filepath "${filepath}")"
+  filepath="$(database_filepath "${filepath}")"
+  filepath="$(escape_sql "${filepath}")"
 
   local tag_name="$2"
   tag_name="$(escape_sql "${tag_name}")"
@@ -341,22 +410,68 @@ SQL
     )"
 }
 
+assign_folder_tag() {
+  local folder="$1"
+  folder="$(database_filepath "${folder}")"
+
+  local tag_name="$2"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    --cmd ".parameter set :glob \"${folder}/*\"" \
+    "$(cat <<SQL
+        insert into media_tags (media_id, tag_id)
+        ${select:-select} media.id, (${select:-select} id from tags where name = :tag_name) from media
+        where media.filepath glob :glob
+        on conflict do nothing
+SQL
+    )"
+}
+
+revoke_folder_tag() {
+  local folder="$1"
+  folder="$(database_filepath "${folder}")"
+
+  local tag_name="$2"
+  tag_name="$(escape_sql "${tag_name}")"
+
+  sqlite3 "${DATABASE}" \
+    --cmd "pragma foreign_keys = on" \
+    --cmd ".parameter set :tag_name \"${tag_name}\"" \
+    --cmd ".parameter set :glob \"${folder}/*\"" \
+    "$(cat <<SQL
+        delete from media_tags
+        where media_id in (${select:-select} id from media where filepath glob :glob)
+        and tag_id = (${select:-select} id from tags where name = :tag_name)
+SQL
+    )"
+}
+
 main() {
   local cmd="$1"; shift
 
   case "${cmd}" in
     init) init "$@" ;;
     sync) sync "$@" ;;
+    sync_file) sync_file "$@" ;;
+    is_synced) is_synced "$@" ;;
+
     stats) stats "$@" ;;
     open_random) open_random "$@" ;;
 
     list_tags) list_tags "$@" ;;
     create_tag) create_tag "$@" ;;
     delete_tag) delete_tag "$@" ;;
+    move_tag_after) move_tag_after "$@" ;;
 
     file_tags) file_tags "$@" ;;
     assign_tag) assign_tag "$@" ;;
     revoke_tag) revoke_tag "$@" ;;
+
+    assign_folder_tag) assign_folder_tag "$@" ;;
+    revoke_folder_tag) revoke_folder_tag "$@" ;;
 
     *) echo "Command ${cmd} not found" >&2 && exit 1 ;;
   esac

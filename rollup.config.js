@@ -3,11 +3,7 @@ import typescript from "@rollup/plugin-typescript";
 import {createNotifyPlugin} from './scripts/notify-plugin.mjs';
 import copy from 'rollup-plugin-copy'
 import {renderTemplate} from "./scripts/render-preferences-template.mjs";
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import watchDir from "./scripts/watch-dir.mjs";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const notify = createNotifyPlugin(3)
 

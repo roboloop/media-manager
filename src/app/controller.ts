@@ -128,11 +128,17 @@ export function createController({
     const filepath = normalizeFileUrl(url)
     const contextDir = getContext(filepath, preferences.contextDirs())
 
-    if (!host.exists(contextDir)) {
+    // TODO: get rid from database filename
+    if (!host.exists(contextDir + "/media.sqlite3")) {
+      host.console.warn("Database doesn't exists. Creating...")
       await mediaManager.init(contextDir)
     }
 
-    host.notify(`Context dir ${contextDir}`)
+    if (!await mediaManager.isSynced(contextDir, filepath)) {
+      host.console.warn(`Filepath ${filepath} not synced. Syncing...`)
+      await mediaManager.syncFile(contextDir, filepath)
+    }
+
     await refreshTags(contextDir, filepath)
   }
 
